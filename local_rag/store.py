@@ -1,0 +1,440 @@
+"""Local ingestion and retrieval service used by direct agent tools."""
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import uuid
+from contextlib import suppress
+
+from fastembed import SparseTextEmbedding
+from openai import APIStatusError, AsyncOpenAI
+from qdrant_client import QdrantClient, models
+
+from .config import Settings
+
+
+def chunk_text(text: str, size: int, overlap: int):
+    """Bounded character windows, preferring paragraph/line/word boundaries."""
+    if not 0 <= overlap < size:
+        raise ValueError("Invalid chunk size/overlap")
+    start = 0
+    while start < len(text):
+        end = min(start + size, len(text))
+        if end < len(text):
+            for separator in ("\n\n", "\n", " "):
+                boundary = text.rfind(separator, start + size // 2, end)
+                if boundary > start + overlap:
+                    end = boundary
+                    break
+        if text[start:end].strip():
+            yield start, end, text[start:end]
+        if end == len(text):
+            break
+        start = max(start + 1, end - overlap)
+
+
+class KnowledgeStore:
+    def __init__(
+        self,
+        settings: Settings,
+        logger: logging.Logger,
+        *,
+        dense_client=None,
+        sparse_model=None,
+    ):
+        self.settings, self.logger = settings, logger
+        settings.state.mkdir(parents=True, exist_ok=True)
+        self.qdrant = QdrantClient(path=str(settings.state / "qdrant"))
+        self.dense = dense_client or AsyncOpenAI(
+            base_url=settings.embedding_endpoint,
+            api_key=settings.embedding_key,
+            timeout=60,
+            max_retries=1,
+        )
+        self.sparse = sparse_model
+        self.manifest_path = settings.state / "index.json"
+        self.manifest = None
+
+    def progress(self, message, **data):
+        self.logger.info(
+            message,
+            extra={
+                "event": "ingestion",
+                "data": {**data},
+                "console": True,
+                "stderr": True,
+            },
+        )
+
+    def sparse_encoder(self):
+        if self.sparse is None:
+            self.progress(
+                "[ingestion] Loading FastEmbed BM25 (first use may download small language resources)."
+            )
+            self.sparse = SparseTextEmbedding(
+                model_name="Qdrant/bm25",
+                language=self.settings.bm25_language,
+                cache_dir=str(self.settings.state / "models"),
+            )
+        return self.sparse
+
+    async def embeddings(self, texts):
+        response = await self.dense.embeddings.create(
+            model=self.settings.embedding_model,
+            input=texts,
+            encoding_format="float",
+        )
+        ordered = sorted(response.data, key=lambda item: item.index)
+        if [item.index for item in ordered] != list(range(len(texts))):
+            raise ValueError("Embedding endpoint returned missing/duplicate indices")
+        vectors = [item.embedding for item in ordered]
+        if (
+            not vectors
+            or not vectors[0]
+            or any(
+                len(v) != len(vectors[0]) or not all(math.isfinite(x) for x in v)
+                for v in vectors
+            )
+        ):
+            raise ValueError(
+                "Embedding endpoint returned invalid dimensions or non-finite values"
+            )
+        return vectors
+
+    async def embed_chunks(self, chunks):
+        """Split only when the provider explicitly reports an input-size failure.
+
+        Isolate an offending item before dividing its text. Never truncate source
+        evidence or retry unrelated authentication/network/model errors as sizing.
+        """
+        try:
+            vectors = await self.embeddings([chunk["text"] for chunk in chunks])
+            return list(zip(chunks, vectors, strict=True))
+        except APIStatusError as error:
+            message = str(error).lower()
+            size_error = (
+                "too large" in message
+                or "too long" in message
+                or "too many tokens" in message
+            )
+            if not size_error or not any(
+                word in message for word in ("input", "token", "context")
+            ):
+                raise
+            if len(chunks) > 1:
+                middle = len(chunks) // 2
+                return await self.embed_chunks(
+                    chunks[:middle]
+                ) + await self.embed_chunks(chunks[middle:])
+            parent = chunks[0]
+            if len(parent["text"]) <= 64:
+                raise ValueError(
+                    "Embedding server rejects even a <=64-character chunk; check its input limit."
+                ) from error
+            size = max(32, len(parent["text"]) // 2)
+            overlap = min(self.settings.overlap_chars, size // 4)
+            self.progress(
+                f"[ingestion] Embedding input limit: splitting {parent['source']} "
+                f"lines {parent['line_start']}-{parent['line_end']} into smaller chunks."
+            )
+            children = []
+            for start, end, content in chunk_text(parent["text"], size, overlap):
+                children.append(
+                    parent
+                    | {
+                        "text": content,
+                        "char_start": parent["char_start"] + start,
+                        "char_end": parent["char_start"] + end,
+                        "line_start": parent["line_start"]
+                        + parent["text"].count("\n", 0, start),
+                        "line_end": parent["line_start"]
+                        + parent["text"].count("\n", 0, end),
+                    }
+                )
+            return await self.embed_chunks(children)
+
+    async def ingest(self):
+        self.progress(f"[ingestion] Starting: {self.settings.articles}")
+        if not self.settings.articles.is_dir():
+            raise ValueError(
+                "Article directory missing. Create articles/ or set RAG_ARTICLES_DIR."
+            )
+        documents = []
+        for path in sorted(self.settings.articles.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in {".md", ".txt", ".markdown"}:
+                self.progress(f"[ingestion] Skipping unsupported file: {path.name}")
+                continue
+            source = path.relative_to(self.settings.articles).as_posix()
+            text = path.read_text(encoding="utf-8-sig")
+            if not text.strip():
+                self.progress(f"[ingestion] Skipping empty file: {source}")
+                continue
+            documents.append((source, text))
+        if not documents:
+            raise ValueError(
+                "No nonempty UTF-8 .md/.markdown/.txt articles found; chat was not started."
+            )
+        config = {
+            "format": 2,
+            "root": str(self.settings.articles),
+            "embedding_endpoint": self.settings.embedding_endpoint,
+            "embedding_model": self.settings.embedding_model,
+            "chunk_chars": self.settings.chunk_chars,
+            "overlap": self.settings.overlap_chars,
+            "bm25": "Qdrant/bm25",
+            "language": self.settings.bm25_language,
+            "bm25_avg_len": 256,
+            "bm25_k": 1.2,
+            "bm25_b": 0.75,
+        }
+        fingerprint = hashlib.sha256(
+            json.dumps([config, documents], ensure_ascii=False).encode()
+        ).hexdigest()
+        previous = (
+            json.loads(self.manifest_path.read_text())
+            if self.manifest_path.exists()
+            else None
+        )
+        if previous and previous["fingerprint"] == fingerprint:
+            collection = previous["collection"]
+            if (
+                self.qdrant.collection_exists(collection)
+                and self.qdrant.count(collection, exact=True).count
+                == previous["chunks"]
+            ):
+                self.manifest = previous
+                self.progress(
+                    f"[ingestion] Completed: unchanged; reused {previous['chunks']} chunks from {len(documents)} articles."
+                )
+                return previous | {"reused": True}
+
+        chunks = []
+        for source, text in documents:
+            parts = list(
+                chunk_text(text, self.settings.chunk_chars, self.settings.overlap_chars)
+            )
+            self.progress(f"[ingestion] Processing {source}: {len(parts)} chunks")
+            for i, (start, end, content) in enumerate(parts):
+                chunks.append(
+                    {
+                        "source": source,
+                        "chunk_index": i,
+                        "text": content,
+                        "char_start": start,
+                        "char_end": end,
+                        "line_start": text.count("\n", 0, start) + 1,
+                        "line_end": text.count("\n", 0, end) + 1,
+                    }
+                )
+
+        # Publish a whole-corpus snapshot only after all batches succeed. This is
+        # deliberately simpler than maintaining incremental per-document mutations.
+        collection = f"articles_{uuid.uuid4().hex}"
+        published = False
+        try:
+            sparse_encoder = await asyncio.to_thread(self.sparse_encoder)
+            dimension = None
+            indexed = 0
+            source_positions = {}
+            for offset in range(0, len(chunks), self.settings.batch_size):
+                batch = chunks[offset : offset + self.settings.batch_size]
+                embedded = await self.embed_chunks(batch)
+                batch = [chunk for chunk, vector in embedded]
+                dense = [vector for chunk, vector in embedded]
+                texts = [chunk["text"] for chunk in batch]
+                sparse = await asyncio.to_thread(
+                    lambda texts=texts: list(sparse_encoder.embed(texts))
+                )
+                if len(sparse) != len(batch):
+                    raise ValueError(
+                        "BM25 encoder returned the wrong number of vectors"
+                    )
+                if dimension is None:
+                    dimension = len(dense[0])
+                    self.qdrant.create_collection(
+                        collection,
+                        vectors_config={
+                            "dense": models.VectorParams(
+                                size=dimension, distance=models.Distance.COSINE
+                            )
+                        },
+                        sparse_vectors_config={
+                            "bm25": models.SparseVectorParams(
+                                modifier=models.Modifier.IDF
+                            )
+                        },
+                    )
+                if any(len(v) != dimension for v in dense):
+                    raise ValueError("Embedding dimension changed during ingestion")
+                points = []
+                for chunk, vector, lexical in zip(batch, dense, sparse, strict=True):
+                    chunk["chunk_index"] = source_positions.get(chunk["source"], 0)
+                    source_positions[chunk["source"]] = chunk["chunk_index"] + 1
+                    chunk_id = str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL,
+                            f"{fingerprint}:{chunk['source']}:{chunk['chunk_index']}",
+                        )
+                    )
+                    points.append(
+                        models.PointStruct(
+                            id=chunk_id,
+                            payload=chunk,
+                            vector={
+                                "dense": vector,
+                                "bm25": models.SparseVector(
+                                    indices=lexical.indices.tolist(),
+                                    values=lexical.values.tolist(),
+                                ),
+                            },
+                        )
+                    )
+                self.qdrant.upsert(collection, points, wait=True)
+                indexed += len(batch)
+                self.progress(
+                    f"[ingestion] Processed {min(offset + self.settings.batch_size, len(chunks))}/{len(chunks)} "
+                    f"initial chunks; indexed {indexed} final chunks"
+                )
+            if self.qdrant.count(collection, exact=True).count != indexed:
+                raise RuntimeError("Indexed chunk count did not match expected count")
+            manifest = {
+                "collection": collection,
+                "fingerprint": fingerprint,
+                "chunks": indexed,
+                "articles": len(documents),
+                "config": config,
+            }
+            temporary = self.manifest_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            temporary.replace(self.manifest_path)
+            published = True
+            self.manifest = manifest
+            if previous and self.qdrant.collection_exists(previous["collection"]):
+                # This is our previous derived snapshot, not an external collection.
+                try:
+                    self.qdrant.delete_collection(previous["collection"])
+                except Exception:
+                    self.logger.warning(
+                        "[ingestion] Old snapshot cleanup deferred.",
+                        exc_info=True,
+                        extra={
+                            "event": "snapshot_cleanup_error",
+                            "console": True,
+                            "stderr": True,
+                        },
+                    )
+            self.progress(
+                f"[ingestion] Completed: {len(documents)} articles, {indexed} chunks; dense + BM25 ready."
+            )
+            return manifest | {"reused": False}
+        finally:
+            if not published:
+                with suppress(Exception):
+                    if self.qdrant.collection_exists(collection):
+                        self.qdrant.delete_collection(collection)
+
+    def active(self):
+        if self.manifest is None:
+            raise RuntimeError("Run ingest_articles before retrieval")
+        return self.manifest["collection"]
+
+    @staticmethod
+    def result(point):
+        payload = point.payload or {}
+        return {"chunk_id": str(point.id), **payload}
+
+    async def search(self, query: str, limit: int = 4):
+        if not query.strip() or len(query) > 4000 or not 1 <= limit <= 8:
+            raise ValueError(
+                "Require a nonempty query <= 4000 characters and limit 1..8"
+            )
+        collection = self.active()
+        dense = (await self.embeddings([query]))[0]
+        encoder = await asyncio.to_thread(self.sparse_encoder)
+        sparse = await asyncio.to_thread(lambda: next(iter(encoder.query_embed(query))))
+        hits = self.qdrant.query_points(
+            collection,
+            prefetch=[
+                models.Prefetch(query=dense, using="dense", limit=40),
+                models.Prefetch(
+                    query=models.SparseVector(
+                        indices=sparse.indices.tolist(), values=sparse.values.tolist()
+                    ),
+                    using="bm25",
+                    limit=40,
+                ),
+            ],
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            limit=limit,
+            with_payload=True,
+        ).points
+        result = {
+            "status": "ok" if hits else "empty",
+            "query": query,
+            "retrieval": "dense + BM25, Qdrant RRF",
+            "chunks": [self.result(p) | {"rrf_score": p.score} for p in hits],
+        }
+        self.logger.info(
+            "hybrid_search",
+            extra={
+                "event": "hybrid_search",
+                "data": {"query": query, "result": result},
+                "console": False,
+                "stderr": False,
+            },
+        )
+        return result
+
+    def read_chunk(self, chunk_id: str, neighbors: int = 1):
+        if not 0 <= neighbors <= 2:
+            raise ValueError("neighbors must be 0..2")
+        uuid.UUID(chunk_id)
+        collection = self.active()
+        points = self.qdrant.retrieve(collection, ids=[chunk_id], with_payload=True)
+        if not points:
+            return {"status": "empty", "chunks": []}
+        payload = points[0].payload
+        records, _ = self.qdrant.scroll(
+            collection,
+            scroll_filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="source", match=models.MatchValue(value=payload["source"])
+                    ),
+                    models.FieldCondition(
+                        key="chunk_index",
+                        range=models.Range(
+                            gte=payload["chunk_index"] - neighbors,
+                            lte=payload["chunk_index"] + neighbors,
+                        ),
+                    ),
+                ]
+            ),
+            limit=5,
+            with_payload=True,
+        )
+        result = {
+            "status": "ok",
+            "chunks": [
+                self.result(p)
+                for p in sorted(records, key=lambda p: p.payload["chunk_index"])
+            ],
+        }
+        self.logger.info(
+            "read_chunk",
+            extra={
+                "event": "read_chunk",
+                "data": {"chunk_id": chunk_id, "result": result},
+                "console": False,
+                "stderr": False,
+            },
+        )
+        return result
+
+    async def close(self):
+        self.qdrant.close()
+        await self.dense.close()

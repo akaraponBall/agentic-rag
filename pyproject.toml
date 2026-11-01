@@ -1,0 +1,18 @@
+[project]
+name = "agentic-rag"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb>=1.5.7",
+    "fastembed>=0.9.1",
+    "ipykernel>=7.2.0",
+    "mcp>=2.3.0",
+    "nbformat>=5.10.4",
+    "openai>=3.42.0",
+    "openai-agents>=0.24.0",
+    "plotly>=6.7.0",
+    "python-dotenv>=1.2.2",
+    "qdrant-client>=1.20.0",
+    "requests>=2.33.1",
+    "scikit-learn>=1.8.0",
+]
