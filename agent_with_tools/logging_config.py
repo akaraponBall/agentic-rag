@@ -71,7 +71,7 @@ def configure_logging(state: Path, conversation_id: str, secrets=()):
     digest = hashlib.sha256(conversation_id.encode()).hexdigest()[:12]
     slug = re.sub(r"[^a-zA-Z0-9_-]", "_", conversation_id)[:40] or "conversation"
     path = directory / f"conversation-{slug}-{digest}.jsonl"
-    logger = logging.getLogger(f"local_rag.conversation.{digest}")
+    logger = logging.getLogger(f"agent_with_tools.conversation.{digest}")
     close_logging(logger)
     logger.setLevel(logging.INFO)
     logger.propagate = False

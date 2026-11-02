@@ -9,7 +9,7 @@ import uuid
 from contextlib import suppress
 
 from fastembed import SparseTextEmbedding
-from openai import APIStatusError, AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI, omit
 from qdrant_client import QdrantClient, models
 
 from .config import Settings
@@ -84,7 +84,10 @@ class KnowledgeStore:
         response = await self.dense.embeddings.create(
             model=self.settings.embedding_model,
             input=texts,
-            encoding_format="float",
+            # The SDK injects "base64" when encoding_format is unspecified.
+            # Remove it after that default is applied: LiteLLM's Ollama route
+            # rejects the field even when its value is "float".
+            extra_body={"encoding_format": omit},
         )
         ordered = sorted(response.data, key=lambda item: item.index)
         if [item.index for item in ordered] != list(range(len(texts))):
@@ -378,15 +381,6 @@ class KnowledgeStore:
             "retrieval": "dense + BM25, Qdrant RRF",
             "chunks": [self.result(p) | {"rrf_score": p.score} for p in hits],
         }
-        self.logger.info(
-            "hybrid_search",
-            extra={
-                "event": "hybrid_search",
-                "data": {"query": query, "result": result},
-                "console": False,
-                "stderr": False,
-            },
-        )
         return result
 
     def read_chunk(self, chunk_id: str, neighbors: int = 1):
@@ -424,15 +418,6 @@ class KnowledgeStore:
                 for p in sorted(records, key=lambda p: p.payload["chunk_index"])
             ],
         }
-        self.logger.info(
-            "read_chunk",
-            extra={
-                "event": "read_chunk",
-                "data": {"chunk_id": chunk_id, "result": result},
-                "console": False,
-                "stderr": False,
-            },
-        )
         return result
 
     async def close(self):

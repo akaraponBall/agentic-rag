@@ -23,10 +23,12 @@ RAG_EMBEDDING_MODEL=embeddinggemma
 
 The defaults match [the local-model notebook](notebooks/3_agentic_rag_with_local_model.ipynb). Model names must match your endpoint's deployment names. Set `EMBEDDING_SERVER` and optionally `EMBEDDING_API_KEY` if embeddings use a different endpoint. Exported environment variables take precedence over `.env`.
 
+LLM calls prefer the **Responses API** (`OpenAIResponsesModel`). If the server returns a missing/unsupported route (HTTP 404, 405, or 501) or an explicit Responses-not-supported error (HTTP 400 or 422), the CLI retries that model call with **Chat Completions** (`OpenAIChatCompletionsModel`) and uses it for the rest of the process. Each restart tries Responses first again. Model-not-found, authentication, rate-limit, network, and other server/request errors remain visible; they do not trigger fallback. API fallback appears in the console and conversation log. SQLite continues to supply conversation history for both APIs; fallback does not restart the turn or repeat completed tool actions.
+
 Put UTF-8 `.md`, `.markdown`, or `.txt` files in `articles/`, including subdirectories. Then run:
 
 ```bash
-uv run python -m local_rag
+uv run python -m agent_with_tools
 ```
 
 Startup displays ingestion progress before opening the chat prompt. Unchanged articles reuse the saved index. No Docker, Qdrant HTTP service, hosted OpenAI model, or GUI is needed. FastEmbed downloads small BM25 language resources on first use; subsequent runs use its local cache.
@@ -34,9 +36,9 @@ Startup displays ingestion progress before opening the chat prompt. Unchanged ar
 ## Chat and conversation history
 
 ```bash
-uv run python -m local_rag --session-id alice
-uv run python -m local_rag --ingest-only
-RAG_ARTICLES_DIR=/path/to/articles uv run python -m local_rag
+uv run python -m agent_with_tools --session-id alice
+uv run python -m agent_with_tools --ingest-only
+RAG_ARTICLES_DIR=/path/to/articles uv run python -m agent_with_tools
 ```
 
 - `--session-id` defaults to your operating-system username. Reusing it resumes completed conversation turns across restarts; a different ID starts a separate conversation and log file.
@@ -72,6 +74,8 @@ The program always invokes the ingestion tool before creating the chat agent. Th
 
 Articles are split into overlapping character windows, preferring paragraph/line/word boundaries. Defaults: 1,000 characters with 200 characters of overlap. Source offsets and line ranges are preserved. Local dense embeddings are requested in batches; FastEmbed `Qdrant/bm25` generates sparse vectors, with Qdrant computing IDF.
 
+Embedding requests omit `encoding_format` for compatibility with LiteLLM's Ollama route, which can reject this parameter for both `float` and `base64`. Simply leaving the SDK argument unset is insufficient: the OpenAI Python SDK adds `base64` automatically. The application removes the field using `extra_body={"encoding_format": omit}` and accepts the server's default float vectors.
+
 If the embedding endpoint explicitly rejects an oversized input, ingestion isolates that input and splits it further without truncating its evidence. This handles the supplied server's 512-token physical batch limit. Other endpoint errors fail startup and are logged rather than being misclassified as input-size problems.
 
 A fingerprint covers article contents and relevant indexing settings. If unchanged, the saved index is reused. A change rebuilds a complete snapshot, which is published only after indexing/count verification; failed rebuilds preserve the working snapshot. Removed files disappear from the new snapshot. If an embedding deployment changes behind the same name, use a versioned model name or a fresh state directory to force rebuilding.
@@ -84,7 +88,9 @@ The model may search again or inspect surrounding evidence. Defaults cap each te
 
 ### Diagnostics and Python logging
 
-Every turn displays selected tool names/arguments, full retrieved chunks, context estimates, and provider-reported token usage when available. Cumulative processed tokens count repeated history again; they do not represent simultaneous context occupancy. Context estimates include instructions, messages, and tool schemas, but are byte-based estimates rather than exact local-model tokenization.
+Every turn displays the agent's selected tools and arguments, retrieved chunks, the final answer, and a short tool/chunk count. Each unique chunk is listed once per user turn with its filename, line range, and full text. Repeated retrievals report how many chunks were already listed. Local tools log their actual execution arguments in `tool_selected` events. Readable messages resolve chunk references from the read results to filenames and line ranges, including for chunks from earlier turns; structured `data.arguments` preserves the exact UUID passed to the tool. Missing or invalid references retain the actual supplied value for diagnosis. Answers are instructed to cite filenames and line ranges.
+
+Model input/output payloads, reasoning, and per-call token messages are omitted. The context-size check still runs internally using a byte-based estimate of instructions, messages, and tool schemas.
 
 Standard Python `logging` supplies logger levels, a `FileHandler`, JSON formatting, console output, and exception tracebacks. One append-only file per conversation is stored at:
 
@@ -92,7 +98,7 @@ Standard Python `logging` supplies logger levels, a `FileHandler`, JSON formatti
 .rag/logs/conversation-<safe-session-id>-<id-hash>.jsonl
 ```
 
-Reusing a conversation ID appends to that same file across restarts. Ingestion, searches, reads, model inputs/outputs, tool activity, answers, errors, and optional MCP connection events all go into it. Each record includes `time`, `level`, `logger`, `conversation_id`, `event`, `message`, and `data`. Times use **Asia/Bangkok**, with an explicit `+07:00` offset. There are no new `*-agent.jsonl` or `*-mcp.jsonl` files; old logs are retained as historical data.
+Reusing a conversation ID appends to that same file across restarts. Ingestion, questions, tool selections, retrieved chunks, answers, errors, and optional MCP connection events go into it. Retrieval content is recorded in `context_chunks` events, without duplicate `hybrid_search`, `read_chunk`, `tool_start`, or `tool_end` events. Chunk text and final answers appear only in their event's `message`, rather than being repeated in `data`. Each record includes `time`, `level`, `logger`, `conversation_id`, `event`, `message`, and `data`. Times use **Asia/Bangkok**, with an explicit `+07:00` offset. Existing log entries remain unchanged.
 
 SDK tracing export to OpenAI is disabled. Application log formatters redact configured API keys, but logs and SQLite history still contain article/conversation text. Local state is gitignored. Retention and automatic log rotation are not implemented.
 
@@ -103,6 +109,7 @@ SDK tracing export to OpenAI is disabled. Application log formatters redact conf
 | `LLM_SERVER` | Required | OpenAI-compatible base URL, normally ending in `/v1` |
 | `LLM_API_KEY` | `local` | Chat endpoint credential |
 | `RAG_LLM_MODEL` | `gemma4` | Chat deployment name |
+| `REASONING_EFFORT` | Unset | Optional reasoning effort: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`; supported values depend on the model/server |
 | `RAG_EMBEDDING_MODEL` | `embeddinggemma` | Embedding deployment name |
 | `EMBEDDING_SERVER` / `EMBEDDING_API_KEY` | Chat endpoint/credential | Optional separate embedding service |
 | `RAG_ARTICLES_DIR` | `articles/` | Article directory; legacy `online_articles/` is used if the default is absent |
@@ -110,17 +117,19 @@ SDK tracing export to OpenAI is disabled. Application log formatters redact conf
 | `RAG_CHUNK_CHARS` / `RAG_OVERLAP_CHARS` | `1000` / `200` | Character-based chunking |
 | `RAG_BATCH_SIZE` | `16` | Embedding/indexing batch size |
 | `RAG_BM25_LANGUAGE` | `english` | Supported FastEmbed analyzer language |
-| `RAG_CONTEXT_TOKENS` | `32768` | Set to the actual model-server context limit |
-| `RAG_OUTPUT_TOKENS` | `2000` | Per-call completion limit |
-| `RAG_MAX_TURNS` | `8` | Maximum model invocations per terminal turn |
-| `RAG_TURN_TIMEOUT` | `180` | Turn deadline in seconds |
+| `TOTAL_CONTEXT_LENGTH` | `32768` | Set to the actual model-server context limit |
+| `OUTPUT_TOKENS_PER_TURN` | `2000` | Per-call completion limit |
+| `TOOL_RETRIES_PER_TURN` | `8` | Maximum model invocations per terminal turn |
+| `TURN_TIMEOUT` | `180` | Turn deadline in seconds |
+
+Set `REASONING_EFFORT=medium` in `.env` to request a reasoning effort on each model call, then restart the CLI. Blank or absent leaves the parameter unset; the literal `none` explicitly requests no reasoning where supported. The SDK sends `reasoning: {"effort": "medium"}` to Responses and `reasoning_effort: "medium"` to Chat Completions, including after API fallback. Your model/server must support the requested value; unsupported-setting errors remain visible rather than silently dropping your preference.
 
 ## Optional MCP connections
 
 Local article tools do not need MCP. To attach additional tools later, supply a trusted configuration file:
 
 ```bash
-uv run python -m local_rag --mcp-config /path/to/mcp.json
+uv run python -m agent_with_tools --mcp-config /path/to/mcp.json
 ```
 
 Configuration shape (replace placeholders with a real server and its tool names):
@@ -144,13 +153,15 @@ Configuration shape (replace placeholders with a real server and its tool names)
 ## Project layout
 
 ```text
-local_rag/
+agent_with_tools/
   cli.py               terminal, SDK loop, history, diagnostics, lifecycle
   tools.py             direct @function_tool definitions
   store.py             chunking, embedding, ingestion, Qdrant retrieval
   logging_config.py    standard logging handlers and JSON/Bangkok formatting
   mcp_connections.py   optional future MCP connections
   config.py            environment settings
+  model.py             ModelCaller: Responses preference and API fallback
+  prompts.py           instructions with the configured model-step limit
 articles/              source articles
 notebooks/             earlier RAG experiments
 tests/                 retrieval, logging, SDK, lifecycle, and MCP-extension tests
@@ -165,7 +176,7 @@ Local state: `.rag/qdrant/` contains embedded Qdrant persistence; `.rag/index.js
 uv run python -m unittest discover -s tests -v
 ```
 
-Tests use real embedded Qdrant and BM25 with deterministic embedding/chat fixtures. They cover retrieval, neighbor reads, source-span preservation, adaptive splitting, snapshot reuse/rebuild failures, direct tool execution, SQLite restart memory, failed-turn rollback, Ctrl+C cleanup, unified JSON logs, secret redaction, Bangkok timestamps, and optional MCP connectivity. The loopback fixture needs permission to bind a local socket; first-time BM25 setup needs network access. These checks verify implementation behavior, not local-model answer accuracy.
+Tests use real embedded Qdrant and BM25 with deterministic embedding, Responses, and Chat Completions fixtures. They cover retrieval, neighbor reads, source-span preservation, adaptive splitting, snapshot reuse/rebuild failures, direct tool execution, SQLite restart memory, failed-turn rollback, Ctrl+C cleanup, unified JSON logs, secret redaction, Bangkok timestamps, optional MCP connectivity, API fallback, reasoning-effort configuration, and deduplicated tool/chunk logs. The loopback fixture needs permission to bind a local socket; first-time BM25 setup needs network access. These checks verify implementation behavior, not local-model answer accuracy.
 
 This is a local experiment: no PDF/OCR/HTML ingestion, production authorization layer, reranker, automatic history compaction, exhaustive database aggregation, or deterministic semantic citation verifier is implemented. English BM25 is the default; evaluate tokenization before using other languages, particularly Thai. The splitter can cut tables/code blocks. Model capability, source quality, and retrieval settings all affect answer quality.
 

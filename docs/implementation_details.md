@@ -1,6 +1,6 @@
 # Local Agentic RAG: implementation details
 
-This document describes the current terminal application in [local_rag/](../local_rag/), based on its source code and dependency lockfile. It separates implemented behavior from the planned work in the final section. For installation, commands, and environment settings, see the [README](../README.md).
+This document describes the current terminal application in [agent_with_tools/](../agent_with_tools/), based on its source code and dependency lockfile. It separates implemented behavior from the planned work in the final section. For installation, commands, and environment settings, see the [README](../README.md).
 
 The application lets a local language model gather evidence from local articles before answering. The OpenAI Agents SDK controls the model/tool loop; Qdrant supplies semantic and keyword retrieval. Ingestion runs automatically at startup, while the model decides which searches and reads to perform during conversation.
 
@@ -15,8 +15,8 @@ Versions below are the resolved versions in [uv.lock](../uv.lock), rather than a
 | Python | Project requires 3.12+ | Runs the terminal interface, ingestion, retrieval, agent orchestration, and logging. |
 | uv | Development/package-management tool | Installs dependencies, runs the app, and reproduces the environment with `uv sync --locked`. |
 | OpenAI Agents SDK (`openai-agents`) | 0.24.0 | Supplies `Agent`, `Runner`, `@function_tool`, lifecycle hooks, run context, and `SQLiteSession`. It executes the bounded model/tool loop. |
-| OpenAI Python SDK (`openai`) | 3.42.0 | Supplies `AsyncOpenAI` clients for the local Chat Completions and embeddings endpoints. The SDK name does not require using a hosted OpenAI model. |
-| Local chat model | Default deployment name: `gemma4` | Interprets questions and history, selects tools, refines searches, and writes answers. Connected through `OpenAIChatCompletionsModel`; the serving engine is configured outside this application. |
+| OpenAI Python SDK (`openai`) | 3.42.0 | Supplies `AsyncOpenAI` clients for the local Responses, Chat Completions, and embeddings endpoints. The SDK name does not require using a hosted OpenAI model. |
+| Local chat model | Default deployment name: `gemma4` | Interprets questions and history, selects tools, refines searches, and writes answers. Connected through `ModelCaller`, which prefers `OpenAIResponsesModel` and falls back to `OpenAIChatCompletionsModel` for unsupported Responses endpoints; the serving engine is configured outside this application. |
 | Local embedding model | Default deployment name: `embeddinggemma` | Converts article chunks and search queries into dense vectors. Query and document vectors must use the same configured model. |
 | Qdrant Python client (`qdrant-client`) | 1.20.0; embedded persistent mode | Stores dense/sparse vectors and source payloads locally; runs searches, RRF fusion, chunk reads, and counts. No Qdrant container or HTTP service runs by default. |
 | FastEmbed (`fastembed`) | 0.9.1; `Qdrant/bm25` | Encodes article/query text into BM25 sparse vectors. Qdrant's IDF modifier supplies inverse document frequency. First use may download small language resources. |
@@ -57,7 +57,7 @@ There are **three implemented local function tools**. Of these, **two are expose
 | `search_articles(query, limit=4)` | The agent | Runs semantic and BM25 searches, then combines their rankings with Qdrant RRF. The requested result limit is 1–8; fewer chunks may exist. Queries must be nonempty and at most 4,000 characters. |
 | `read_article_chunk(chunk_id, neighbors=1)` | The agent | Fetches a previously discovered chunk and nearby chunks from the same source. `neighbors` accepts 0–2 on each side, returning at most five chunks. It uses chunk IDs rather than arbitrary filesystem paths. |
 
-All three are defined with `@function_tool` in [tools.py](../local_rag/tools.py). Their implementation delegates to [KnowledgeStore](../local_rag/store.py), supplied as the SDK's local run context. Search/read results are serialized as JSON for the model.
+All three are defined with `@function_tool` in [tools.py](../agent_with_tools/tools.py). Their implementation delegates to [KnowledgeStore](../agent_with_tools/store.py), supplied as the SDK's local run context. Search/read results are serialized as JSON for the model.
 
 Chunking, embedding, BM25 encoding, and rank fusion are internal operations, not additional model-selectable tools. This keeps the model focused on finding evidence rather than coordinating low-level indexing steps.
 
@@ -66,7 +66,7 @@ The application also provides these supporting capabilities:
 - **Conversation memory:** `SQLiteSession` loads and saves history across turns and restarts. The effective session key combines the selected conversation ID with the corpus fingerprint.
 - **Adaptive evidence gathering:** the model can rephrase/decompose searches and read surrounding passages after inspecting a result. It can also answer, ask for clarification, or acknowledge missing evidence.
 - **Bounded execution:** defaults allow eight model invocations, ten tool executions, and a 180-second deadline per terminal turn. A model invocation is not the same as a tool call.
-- **Inspectability:** terminal output shows selected tools, arguments, retrieved chunks, context estimates, and reported token usage. The log records model inputs/outputs and operational events.
+- **Inspectability:** local tools log their invocation and exact arguments once. Readable chunk references come from read results, while structured arguments retain the UUID. Hooks enforce context/tool limits, list each retrieved chunk once per user turn, and record a short summary. Model input/output payloads and duplicate retrieval events are omitted; the CLI records the final answer once.
 - **Optional MCP extensions:** `--mcp-config` can attach allowlisted external tools. With no configuration, the agent has only its two local conversational tools. Web search and unrestricted filesystem tools are not currently implemented.
 
 ## High-level architecture
@@ -97,15 +97,15 @@ Ingestion is startup work, not a tool the model chooses during chat. Future MCP 
 
 ### 1. Start and prepare the index
 
-[cli.py](../local_rag/cli.py) loads settings, configures logging, creates `KnowledgeStore`, and invokes the decorated ingestion tool through its SDK invocation interface. This invocation is deterministic application control: the model does not decide whether indexing happens. It does not imply that model outputs are deterministic.
+[cli.py](../agent_with_tools/cli.py) loads settings, configures logging, creates `KnowledgeStore`, and invokes the decorated ingestion tool through its SDK invocation interface. This invocation is deterministic application control: the model does not decide whether indexing happens. It does not imply that model outputs are deterministic.
 
 The ingestor reads the corpus and checks its fingerprint against the manifest and stored point count. An unchanged corpus skips re-embedding. Otherwise it builds a new complete snapshot. Default chunks are 1,000 characters with 200 characters of overlap, and embedding batches contain 16 initial chunks. These are character/batch settings, not token guarantees.
 
-Explicit embedding-input size errors trigger smaller overlapping chunks with preserved source locations. Other failures abort startup. The old published snapshot survives a failed rebuild; an incomplete new snapshot is not selected for chat. After successful indexing and count verification, an atomic manifest-file replacement publishes the new collection. This is publication coordination in application code, not a shared database transaction.
+Embedding requests remove `encoding_format` through `extra_body={"encoding_format": omit}` after the OpenAI SDK applies its default. This avoids LiteLLM/Ollama rejecting either explicit `float` or the SDK-injected `base64`. Explicit embedding-input size errors trigger smaller overlapping chunks with preserved source locations. Other failures abort startup. The old published snapshot survives a failed rebuild; an incomplete new snapshot is not selected for chat. After successful indexing and count verification, an atomic manifest-file replacement publishes the new collection. This is publication coordination in application code, not a shared database transaction.
 
 ### 2. Prepare conversation state and tools
 
-After indexing, optional MCP connections are established and the SQLite session is created. The agent receives the two conversational function tools, the local chat model adapter, and any configured MCP tools. `--ingest-only` exits before this chat setup.
+After indexing, optional MCP connections are established and the SQLite session is created. The agent receives the two conversational function tools, `ModelCaller`, and any configured MCP tools. It tries Responses first and remembers a Chat Completions fallback for the rest of the process. Only missing/unsupported Responses endpoints trigger fallback; authentication, network, rate-limit, model-not-found, and unrelated request errors remain visible. Both APIs receive full SQLite-backed history, so fallback retries the model call without restarting the turn or repeating completed tools. `--ingest-only` exits before this chat setup.
 
 The SDK receives `KnowledgeStore` through `context=store`; this local Python object lets direct tools access retrieval services without exposing the object itself as model input. SQLite history supplies earlier messages and tool results. User preferences in history can help interpret follow-ups, but the prompt requests fresh retrieval for article facts.
 
@@ -130,11 +130,20 @@ The default state layout is:
 | `.rag/index.json` | Published snapshot identity, fingerprint, article/chunk counts, and indexing configuration. |
 | `.rag/conversations.sqlite3` | Agents SDK conversation history, separate from the Qdrant database. |
 | `.rag/models/` | Cached FastEmbed BM25 resources. |
-| `.rag/logs/conversation-<safe-session-id>-<id-hash>.jsonl` | Combined ingestion, retrieval, model/tool, answer, and error records for one conversation ID. |
+| `.rag/logs/conversation-<safe-session-id>-<id-hash>.jsonl` | Combined ingestion, questions, tool selections, retrieved chunks, answers, summaries, and errors for one conversation ID. |
 
 `RAG_STATE_DIR` changes the state directory. Embedded Qdrant allows only one process to open a particular database directory at a time. Reusing the selected conversation ID appends to the same log file across restarts, even if a changed corpus creates a different effective SQLite session. `/reset` clears current conversation history but retains its log.
 
-Python logging adds levels, structured metadata, and exception tracebacks. Terminal diagnostics show new tool results in full. Before each model call, context size is estimated from serialized input bytes; after the call, provider-reported input/output tokens are shown when available. Cumulative processed tokens count repeated history again and are not the amount simultaneously occupying the model window. Configured API keys are redacted from application logs, and SDK tracing export to OpenAI is disabled.
+Python logging adds levels, structured metadata, and exception tracebacks. Local tool functions emit one `tool_selected` event per invocation with exact arguments in `data`. For chunk reads, the readable message uses a filename and line range resolved from the read result, including references from earlier turns. Invalid or missing references preserve the supplied value. External MCP tools use the tool-start hook to record their invocation.
+
+The result hook emits `context_chunks`, listing each unique chunk once per user turn; repeated reads report how many were already listed. Chunk text and final answers appear in `message` without a duplicate copy in `data`. There are no model input/output, per-call token, or duplicate retrieval events. The start hooks still enforce the context-size estimate and tool-execution limit. Configured API keys are redacted from application logs, and SDK tracing export to OpenAI is disabled.
+
+### Current runtime settings
+
+`TOTAL_CONTEXT_LENGTH` sets the assumed context window, and `OUTPUT_TOKENS_PER_TURN` is the per-model-call output allowance. The internal input estimate plus that allowance must fit the configured window. `TOOL_RETRIES_PER_TURN` controls model iterations, including the final answer, rather than individual tool retries; the prompt reflects this configured limit. `TURN_TIMEOUT` bounds the whole agent run for one user message, including tools, and excludes startup ingestion and terminal input.
+
+`REASONING_EFFORT` is optional. Blank or absent uses the server default, while the string `none` is an explicit request. Configured effort is passed as `reasoning.effort` to Responses and `reasoning_effort` to Chat Completions. Accepted values are validated locally, while actual support depends on the model/server. Unsupported settings are not silently dropped. Exported environment variables take precedence over `.env`.
+
 
 ## Improvement plans
 
@@ -154,6 +163,6 @@ Check collection/chunk counts, hybrid ranking, startup/index publication, persis
 
 ### 3. Colorize terminal conversation labels and logs
 
-Give `[Assistant]` and `[You]` distinct, consistent colors and make ingestion progress, tool actions, context/usage diagnostics, warnings, and errors easier to scan. The current labels are plain `Assistant>` and `You>`; this plan includes changing their presentation.
+Give `[Assistant]` and `[You]` distinct, consistent colors and make ingestion progress, tool actions, retrieved chunks, turn summaries, warnings, and errors easier to scan. The current labels are plain `Assistant>` and `You>`; this plan includes changing their presentation.
 
 Keep color formatting in the terminal output layer. JSONL records should remain plain structured data, without ANSI escape sequences. Support terminals without color, respect `NO_COLOR`, and avoid color escapes in redirected output. Verify multiline answers, full chunk displays, error messages, and Ctrl+C behavior after the presentation changes.

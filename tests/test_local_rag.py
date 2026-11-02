@@ -25,11 +25,11 @@ from agents import SQLiteSession
 from fastembed import SparseTextEmbedding
 from openai import BadRequestError
 
-from local_rag.cli import tool_payload
-from local_rag.config import ROOT, Settings
-from local_rag.logging_config import close_logging, configure_logging
-from local_rag.mcp_connections import connect_mcp_servers
-from local_rag.store import KnowledgeStore, chunk_text
+from agent_with_tools.cli import tool_payload
+from agent_with_tools.config import ROOT, Settings
+from agent_with_tools.logging_config import close_logging, configure_logging
+from agent_with_tools.mcp_connections import connect_mcp_servers
+from agent_with_tools.store import KnowledgeStore, chunk_text
 
 CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 
@@ -210,6 +210,16 @@ class ModelHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.requests.append((self.path, request))
+        if self.path.endswith("/responses"):
+            data = json.dumps(
+                {"error": {"message": "Responses API not supported"}}
+            ).encode()
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path.endswith("/embeddings"):
             texts = request["input"]
             response = {
@@ -248,7 +258,7 @@ class ModelHandler(BaseHTTPRequestHandler):
                 )
                 message = {
                     "role": "assistant",
-                    "content": f"The code means violet lantern. [{evidence['source']}; {evidence['chunk_id']}]"
+                    "content": f"The code means violet lantern. [{evidence['source']}, lines {evidence['line_start']}-{evidence['line_end']}]"
                     + remembered,
                 }
                 finish = "stop"
@@ -295,14 +305,23 @@ class CliIntegrationTests(unittest.TestCase):
                     RAG_ARTICLES_DIR=str(articles),
                     RAG_LLM_MODEL="gemma4",
                     RAG_EMBEDDING_MODEL="embeddinggemma",
-                    RAG_TURN_TIMEOUT="30",
+                    REASONING_EFFORT="low",
+                    TOTAL_CONTEXT_LENGTH="32768",
+                    OUTPUT_TOKENS_PER_TURN="2000",
+                    TOOL_RETRIES_PER_TURN="8",
+                    RAG_CHUNK_CHARS="1000",
+                    RAG_OVERLAP_CHARS="200",
+                    RAG_BATCH_SIZE="16",
+                    RAG_BM25_LANGUAGE="english",
+                    TURN_TIMEOUT="30",
                 )
-                env.pop("EMBEDDING_SERVER", None)
-                env.pop("EMBEDDING_API_KEY", None)
+                # Explicitly override .env as well as inherited environment values.
+                env["EMBEDDING_SERVER"] = env["LLM_SERVER"]
+                env["EMBEDDING_API_KEY"] = env["LLM_API_KEY"]
                 command = [
                     sys.executable,
                     "-m",
-                    "local_rag",
+                    "agent_with_tools",
                     "--session-id",
                     "test-user",
                 ]
@@ -321,8 +340,15 @@ class CliIntegrationTests(unittest.TestCase):
                     "Assistant> The code", first.stdout, first.stdout + first.stderr
                 )
                 self.assertIn("[agent chose] search_articles", first.stdout)
-                self.assertIn("[context chunk] launch.md", first.stdout)
-                self.assertIn("300 input/context", first.stdout)
+                self.assertIn("launch.md | lines", first.stdout)
+                self.assertIn("switching to Chat Completions", first.stdout)
+                self.assertEqual(
+                    sum(
+                        path.endswith("/responses") for path, _ in ModelHandler.requests
+                    ),
+                    1,
+                )
+                self.assertNotIn("[usage]", first.stdout)
                 second = subprocess.run(
                     command,
                     check=False,
@@ -348,6 +374,10 @@ class CliIntegrationTests(unittest.TestCase):
                     )
                 )
                 tool_names = [t["function"]["name"] for t in chats[0]["tools"]]
+                self.assertEqual(chats[0]["reasoning_effort"], "low")
+                self.assertIn("Model-step limit per user turn: 8", str(chats[0]["messages"]))
+                responses = [body for path, body in ModelHandler.requests if path.endswith("/responses")]
+                self.assertTrue(all(body["reasoning"] == {"effort": "low"} for body in responses))
                 self.assertEqual(
                     set(tool_names), {"search_articles", "read_article_chunk"}
                 )
@@ -368,11 +398,13 @@ class CliIntegrationTests(unittest.TestCase):
                     input="Test the step limit\n/exit\n",
                     text=True,
                     capture_output=True,
-                    env=env | {"RAG_MAX_TURNS": "1"},
+                    env=env | {"TOOL_RETRIES_PER_TURN": "1"},
                     cwd=ROOT,
                     timeout=120,
                 )
                 self.assertIn("MaxTurnsExceeded", limited.stdout)
+                last_chat = next(body for path, body in reversed(ModelHandler.requests) if path.endswith("/chat/completions"))
+                self.assertIn("Model-step limit per user turn: 1", str(last_chat["messages"]))
                 session = SQLiteSession(
                     "test-user:" + manifest["fingerprint"][:16],
                     root / "state/conversations.sqlite3",
@@ -432,12 +464,24 @@ class CliIntegrationTests(unittest.TestCase):
                 self.assertTrue(
                     {
                         "ingestion",
-                        "hybrid_search",
+                        "context_chunks",
                         "tool_selected",
                         "answer",
                         "turn_error",
                     }
                     <= {r["event"] for r in records}
+                )
+                self.assertFalse(
+                    {
+                        "model_input",
+                        "model_output",
+                        "hybrid_search",
+                        "read_chunk",
+                        "tool_start",
+                        "tool_end",
+                        "context_chunk",
+                    }
+                    & {r["event"] for r in records}
                 )
                 self.assertTrue(all(r["time"].endswith("+07:00") for r in records))
                 self.assertTrue(

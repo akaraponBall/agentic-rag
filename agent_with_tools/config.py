@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
+from openai.types.shared.reasoning_effort import ReasoningEffort
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -25,6 +26,7 @@ class Settings:
     max_turns: int = 8
     timeout: float = 180
     bm25_language: str = "english"
+    reasoning_effort: ReasoningEffort = None
 
     @classmethod
     def load(cls):
@@ -52,12 +54,27 @@ class Settings:
             chunk_chars=int(os.getenv("RAG_CHUNK_CHARS", "1000")),
             overlap_chars=int(os.getenv("RAG_OVERLAP_CHARS", "200")),
             batch_size=int(os.getenv("RAG_BATCH_SIZE", "16")),
-            context_tokens=int(os.getenv("RAG_CONTEXT_TOKENS", "32768")),
-            output_tokens=int(os.getenv("RAG_OUTPUT_TOKENS", "2000")),
-            max_turns=int(os.getenv("RAG_MAX_TURNS", "8")),
-            timeout=float(os.getenv("RAG_TURN_TIMEOUT", "180")),
+            context_tokens=int(os.getenv("TOTAL_CONTEXT_LENGTH", "32768")),
+            output_tokens=int(os.getenv("OUTPUT_TOKENS_PER_TURN", "2000")),
+            max_turns=int(os.getenv("TOOL_RETRIES_PER_TURN", "8")),
+            timeout=float(os.getenv("TURN_TIMEOUT", "180")),
             bm25_language=os.getenv("RAG_BM25_LANGUAGE", "english"),
+            reasoning_effort=os.getenv("REASONING_EFFORT", "").strip().lower() or None,
         )
+        if settings.reasoning_effort not in {
+            None,
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        }:
+            raise ValueError(
+                "REASONING_EFFORT must be blank or one of: "
+                "none, minimal, low, medium, high, xhigh, max."
+            )
         if not 0 <= settings.overlap_chars < settings.chunk_chars:
             raise ValueError("Require 0 <= RAG_OVERLAP_CHARS < RAG_CHUNK_CHARS.")
         if (
@@ -74,5 +91,5 @@ class Settings:
                 "Chunk, batch, output, turn, and timeout limits must be positive."
             )
         if settings.context_tokens <= settings.output_tokens:
-            raise ValueError("RAG_CONTEXT_TOKENS must exceed RAG_OUTPUT_TOKENS.")
+            raise ValueError("TOTAL_CONTEXT_LENGTH must exceed OUTPUT_TOKENS_PER_TURN.")
         return settings
