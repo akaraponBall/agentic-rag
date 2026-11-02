@@ -24,6 +24,7 @@ Versions below are the resolved versions in [uv.lock](../uv.lock), rather than a
 | MCP Python SDK (`mcp`) and Agents SDK MCP adapters | 2.3.0 | Support optional future tool servers over stdio or Streamable HTTP. Local article tools use direct functions, and no MCP server connects unless configured. |
 | python-dotenv | 1.2.2 | Loads `.env` settings while preserving values already exported in the environment. |
 | Python `asyncio` | Standard library | Coordinates asynchronous model requests, terminal input, timeouts, and cancellation. Some synchronous BM25 work is moved to a worker thread. |
+| Rich / prompt_toolkit | 15.0.0 / 3.0.52 | Render readable conversation output and provide async editable prompts. |
 | Python `logging`, `json`, and `zoneinfo` | Standard library | Produce console diagnostics and one structured JSONL log per conversation. Timestamps use `Asia/Bangkok`, with `+07:00` offsets. |
 | Other Python standard-library utilities | `argparse`, `pathlib`, `hashlib`, `uuid`, and context managers | Parse CLI options, read local files, fingerprint the corpus/configuration, assign chunk IDs, and close resources. |
 | Git | Local repository | Tracks the project independently from the original instructor repository. It is not involved in agent execution. |
@@ -147,7 +148,7 @@ The result hook emits `context_chunks`, listing each unique chunk once per user 
 
 ## Improvement plans
 
-The following work is planned and is **not part of the current implementation**.
+The following items are future work and are not part of the current implementation.
 
 ### 1. Connect a web-search MCP server
 
@@ -161,8 +162,10 @@ Run a standalone Qdrant container with persistent storage and introduce a config
 
 Check collection/chunk counts, hybrid ranking, startup/index publication, persistence after restart, concurrent access, and latency. Evaluate the HTTP API and dashboard for easier database inspection. This requires implementing and testing a server-backed client path; the current store always opens a local directory.
 
-### 3. Colorize terminal conversation labels and logs
+### 3. Explore a graph database and Graph RAG
 
-Give `[Assistant]` and `[You]` distinct, consistent colors and make ingestion progress, tool actions, retrieved chunks, turn summaries, warnings, and errors easier to scan. The current labels are plain `Assistant>` and `You>`; this plan includes changing their presentation.
+Study and prototype a knowledge graph alongside the current agentic RAG. The proposed graph would represent entities mentioned in the articles and their relationships, with links back to the source chunks. Explore whether following those relationships helps answer questions that require connecting evidence across multiple articles. Keep the existing Qdrant semantic + BM25 retrieval as the baseline and a complementary retrieval path.
 
-Keep color formatting in the terminal output layer. JSONL records should remain plain structured data, without ANSI escape sequences. Support terminals without color, respect `NO_COLOR`, and avoid color escapes in redirected output. Verify multiline answers, full chunk displays, error messages, and Ctrl+C behavior after the presentation changes.
+Before implementation, investigate entity and relationship extraction, resolving different names for the same entity, graph schema design, and suitable graph databases. Decide how the agent would select graph lookup or traversal tools and combine their results with article search. Database choice, extraction approach, and integration design remain open until this research is complete.
+
+For an initial prototype, preserve source filenames, line ranges, and chunk references for each extracted relationship so answers can cite the original evidence. Plan for changed or deleted articles, conflicting relationships, extraction errors, and bounded traversal. Compare the prototype with the current retrieval baseline on a small set of relationship-focused questions, assessing answer quality, citation support, ingestion cost, latency, and maintenance complexity before expanding the implementation.

@@ -5,6 +5,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import Any
 
 from agents import (
     Agent,
@@ -23,12 +24,13 @@ from .config import Settings
 from .logging_config import close_logging, configure_logging
 from .mcp_connections import connect_mcp_servers
 from .model import ModelCaller
-from .store import KnowledgeStore
-from .tools import ingest_articles, log_tool_call, read_article_chunk, search_articles
 from .prompts import INSTRUCTIONS
+from .store import KnowledgeStore
+from .terminal import HELP, Terminal
+from .tools import ingest_articles, log_tool_call, read_article_chunk, search_articles
 
 
-def tool_payload(value):
+def tool_payload(value: Any) -> dict[str, Any]:
     """MCP/SDK versions can wrap JSON in one text block or a block array."""
     if isinstance(value, str):
         return tool_payload(json.loads(value))
@@ -43,7 +45,7 @@ def tool_payload(value):
     return value
 
 
-class Diagnostics(RunHooks):
+class Diagnostics(RunHooks[KnowledgeStore]):
     """Enforce limits and summarize results; local tools own their invocation logs."""
 
     def __init__(self, logger, settings, tool_schemas):
@@ -78,13 +80,15 @@ class Diagnostics(RunHooks):
             tool is local_tool for local_tool in (search_articles, read_article_chunk)
         ):
             arguments = getattr(context, "tool_arguments", None)
-            try:
-                arguments = json.loads(arguments)
-            except (ValueError, TypeError):
-                pass
+            if isinstance(arguments, (str, bytes, bytearray)):
+                try:
+                    arguments = json.loads(arguments)
+                except ValueError:
+                    pass
             log_tool_call(self.logger, tool.name, arguments)
 
     async def on_tool_end(self, context, agent, tool, result):
+        data: dict[str, Any]
         try:
             data = tool_payload(result)
         except (ValueError, TypeError):
@@ -142,7 +146,7 @@ class Diagnostics(RunHooks):
 
 async def terminal_input():
     """Cancellable Linux terminal/pipe input: no blocked input thread on Ctrl+C."""
-    print("\nYou> ", end="", flush=True)
+    print("\nQuestion> ", end="", flush=True)
     loop = asyncio.get_running_loop()
     future = loop.create_future()
 
@@ -170,27 +174,33 @@ async def run(args):
     settings = Settings.load()
     set_tracing_disabled(True)
     logger, log_path = configure_logging(
-        settings.state, args.session_id, (settings.api_key, settings.embedding_key)
+        settings.state,
+        args.session_id,
+        (settings.api_key, settings.embedding_key),
+        verbose=args.verbose,
     )
     logger.info(
         f"Local Agentic RAG | LLM: {settings.model} with reasoning: {settings.reasoning_effort} | embeddings: {settings.embedding_model}\n"
         f"Articles: {settings.articles}\nConversation log: {log_path}",
         extra={"event": "startup", "console": True},
     )
+    terminal = Terminal(log_path.with_suffix(".history"))
+    terminal.welcome(settings.model, log_path)
     try:
         store = KnowledgeStore(settings, logger)
         try:
             # Invoke the decorated administration tool ourselves, before the agent
             # exists. The model only receives search/read tools during conversation.
-            manifest = await ingest_articles.on_invoke_tool(
-                ToolContext(
-                    context=store,
-                    tool_name="ingest_articles",
-                    tool_call_id="startup-ingestion",
-                    tool_arguments="{}",
-                ),
-                "{}",
-            )
+            with terminal.busy("Preparing article index…"):
+                manifest = await ingest_articles.on_invoke_tool(
+                    ToolContext(
+                        context=store,
+                        tool_name="ingest_articles",
+                        tool_call_id="startup-ingestion",
+                        tool_arguments="{}",
+                    ),
+                    "{}",
+                )
             if args.ingest_only:
                 return
             async with connect_mcp_servers(args.mcp_config, logger) as mcp_servers:
@@ -227,9 +237,11 @@ async def run(args):
                         timeout=60,
                         max_retries=1,
                     ) as client:
-                        agent = Agent(
+                        agent = Agent[KnowledgeStore](
                             name="Article researcher",
-                            instructions=INSTRUCTIONS.format(max_turns=settings.max_turns),
+                            instructions=INSTRUCTIONS.format(
+                                max_turns=settings.max_turns
+                            ),
                             model=ModelCaller(
                                 model=settings.model,
                                 openai_client=client,
@@ -244,15 +256,26 @@ async def run(args):
                                     else None
                                 ),
                             ),
-                            tools=tools,
+                            tools=list(tools),
                             mcp_servers=mcp_servers,
                         )
                         while True:
-                            line = await terminal_input()
+                            line = await terminal.ask(terminal_input)
                             if not line or line.strip().lower() in {"/exit", "/quit"}:
                                 break
                             question = line.strip()
                             if not question:
+                                continue
+                            if question == "/help":
+                                terminal.output.print(HELP)
+                                continue
+                            if question == "/clear":
+                                terminal.clear()
+                                continue
+                            if question.startswith("/") and question != "/reset":
+                                terminal.output.print(
+                                    "Unknown command. Use /help for available commands."
+                                )
                                 continue
                             if question == "/reset":
                                 await session.clear_session()
@@ -273,18 +296,19 @@ async def run(args):
                                 },
                             )
                             try:
-                                async with asyncio.timeout(settings.timeout):
-                                    result = await Runner.run(
-                                        agent,
-                                        question,
-                                        context=store,
-                                        session=session,
-                                        hooks=diagnostics,
-                                        max_turns=settings.max_turns,
-                                        run_config=RunConfig(tracing_disabled=True),
-                                    )
+                                with terminal.busy("Thinking and gathering evidence…"):
+                                    async with asyncio.timeout(settings.timeout):
+                                        result = await Runner.run(
+                                            agent,
+                                            question,
+                                            context=store,
+                                            session=session,
+                                            hooks=diagnostics,
+                                            max_turns=settings.max_turns,
+                                            run_config=RunConfig(tracing_disabled=True),
+                                        )
                                 logger.info(
-                                    f"\nAssistant> {result.final_output}",
+                                    str(result.final_output),
                                     extra={
                                         "event": "answer",
                                         "console": True,
@@ -335,6 +359,11 @@ def main():
         "--mcp-config",
         type=Path,
         help="Optional JSON configuration for future MCP capabilities.",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Show developer diagnostics, including full retrieved chunks, on stderr.",
     )
     args = parser.parse_args()
     try:

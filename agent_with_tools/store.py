@@ -392,6 +392,8 @@ class KnowledgeStore:
         if not points:
             return {"status": "empty", "chunks": []}
         payload = points[0].payload
+        if payload is None:
+            raise ValueError(f"Missing payload for article chunk {chunk_id}")
         records, _ = self.qdrant.scroll(
             collection,
             scroll_filter=models.Filter(
@@ -411,12 +413,15 @@ class KnowledgeStore:
             limit=5,
             with_payload=True,
         )
+
+        def chunk_index(point: models.Record):
+            if point.payload is None:
+                raise ValueError(f"Missing payload for article chunk {point.id}")
+            return point.payload["chunk_index"]
+
         result = {
             "status": "ok",
-            "chunks": [
-                self.result(p)
-                for p in sorted(records, key=lambda p: p.payload["chunk_index"])
-            ],
+            "chunks": [self.result(p) for p in sorted(records, key=chunk_index)],
         }
         return result
 

@@ -23,7 +23,7 @@ RAG_EMBEDDING_MODEL=embeddinggemma
 
 The defaults match [the local-model notebook](notebooks/3_agentic_rag_with_local_model.ipynb). Model names must match your endpoint's deployment names. Set `EMBEDDING_SERVER` and optionally `EMBEDDING_API_KEY` if embeddings use a different endpoint. Exported environment variables take precedence over `.env`.
 
-LLM calls prefer the **Responses API** (`OpenAIResponsesModel`). If the server returns a missing/unsupported route (HTTP 404, 405, or 501) or an explicit Responses-not-supported error (HTTP 400 or 422), the CLI retries that model call with **Chat Completions** (`OpenAIChatCompletionsModel`) and uses it for the rest of the process. Each restart tries Responses first again. Model-not-found, authentication, rate-limit, network, and other server/request errors remain visible; they do not trigger fallback. API fallback appears in the console and conversation log. SQLite continues to supply conversation history for both APIs; fallback does not restart the turn or repeat completed tool actions.
+LLM calls prefer the **Responses API** (`OpenAIResponsesModel`). If the server returns a missing/unsupported route (HTTP 404, 405, or 501) or an explicit Responses-not-supported error (HTTP 400 or 422), the CLI retries that model call with **Chat Completions** (`OpenAIChatCompletionsModel`) and uses it for the rest of the process. Each restart tries Responses first again. Model-not-found, authentication, rate-limit, network, and other server/request errors remain visible; they do not trigger fallback. API fallback appears in the conversation log and in `--verbose` diagnostics. SQLite continues to supply conversation history for both APIs; fallback does not restart the turn or repeat completed tool actions.
 
 Put UTF-8 `.md`, `.markdown`, or `.txt` files in `articles/`, including subdirectories. Then run:
 
@@ -31,7 +31,7 @@ Put UTF-8 `.md`, `.markdown`, or `.txt` files in `articles/`, including subdirec
 uv run python -m agent_with_tools
 ```
 
-Startup displays ingestion progress before opening the chat prompt. Unchanged articles reuse the saved index. No Docker, Qdrant HTTP service, hosted OpenAI model, or GUI is needed. FastEmbed downloads small BM25 language resources on first use; subsequent runs use its local cache.
+Startup shows an index-preparation spinner before opening the chat prompt. Unchanged articles reuse the saved index. No Docker, Qdrant HTTP service, hosted OpenAI model, or GUI is needed. FastEmbed downloads small BM25 language resources on first use; subsequent runs use its local cache.
 
 ## Chat and conversation history
 
@@ -42,6 +42,9 @@ RAG_ARTICLES_DIR=/path/to/articles uv run python -m agent_with_tools
 ```
 
 - `--session-id` defaults to your operating-system username. Reusing it resumes completed conversation turns across restarts; a different ID starts a separate conversation and log file.
+- Questions and answers use distinct `[You]` and `[Assistant]` labels. Terminal answers render Markdown, including code blocks; redirected output stays plain with no ANSI escapes. `NO_COLOR` disables output styling.
+- Enter sends your message; Esc then Enter inserts a newline. Multiline paste is supported. Up/Down recalls input, and Tab completes slash commands. Input history is saved per conversation beside its JSONL log (`.history`); it contains plaintext prompts.
+- `/help` shows shortcuts. `/clear` clears the screen without changing model memory.
 - `/reset` clears the current SQLite history. Its audit log remains in the same file; use a new session ID for a separate log.
 - Ctrl+C exits, including during a model turn. Ctrl+D/EOF, `/exit`, and `/quit` also exit.
 - Failed/interrupted turns are removed from persisted history; earlier successful turns remain.
@@ -88,7 +91,14 @@ The model may search again or inspect surrounding evidence. Defaults cap each te
 
 ### Diagnostics and Python logging
 
-Every turn displays the agent's selected tools and arguments, retrieved chunks, the final answer, and a short tool/chunk count. Each unique chunk is listed once per user turn with its filename, line range, and full text. Repeated retrievals report how many chunks were already listed. Local tools log their actual execution arguments in `tool_selected` events. Readable messages resolve chunk references from the read results to filenames and line ranges, including for chunks from earlier turns; structured `data.arguments` preserves the exact UUID passed to the tool. Missing or invalid references retain the actual supplied value for diagnosis. Answers are instructed to cite filenames and line ranges.
+The default view shows questions, Markdown answers, progress spinners, and actionable errors. Developer diagnostics are written to the conversation JSONL log. Use `--verbose` to also display ingestion events, selected tools and arguments, full retrieved chunks, and turn summaries on **stderr**, separate from the conversation on **stdout**:
+
+```bash
+uv run python -m agent_with_tools --verbose
+uv run python -m agent_with_tools --verbose 2>developer.log
+```
+
+Each unique chunk is listed once per user turn with its filename, line range, and full text. Repeated retrievals report how many chunks were already listed. Local tools log actual execution arguments in `tool_selected` events; structured `data.arguments` preserves exact chunk UUIDs. Answers are instructed to cite filenames and line ranges.
 
 Model input/output payloads, reasoning, and per-call token messages are omitted. The context-size check still runs internally using a byte-based estimate of instructions, messages, and tool schemas.
 
@@ -157,7 +167,8 @@ agent_with_tools/
   cli.py               terminal, SDK loop, history, diagnostics, lifecycle
   tools.py             direct @function_tool definitions
   store.py             chunking, embedding, ingestion, Qdrant retrieval
-  logging_config.py    standard logging handlers and JSON/Bangkok formatting
+  logging_config.py    conversation/developer routing and JSON/Bangkok formatting
+  terminal.py          Rich rendering and prompt_toolkit input/history
   mcp_connections.py   optional future MCP connections
   config.py            environment settings
   model.py             ModelCaller: Responses preference and API fallback

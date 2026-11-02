@@ -50,7 +50,9 @@ async def search_articles(
     Rephrase/decompose queries when evidence is missing. Returns source chunks,
     line ranges and IDs. Limit must be 1..8.
     """
-    log_tool_call(context.context.logger, "search_articles", {"query": query, "limit": limit})
+    log_tool_call(
+        context.context.logger, "search_articles", {"query": query, "limit": limit}
+    )
     return json.dumps(await context.context.search(query, limit), ensure_ascii=False)
 
 
@@ -68,11 +70,17 @@ async def read_article_chunk(
     finally:
         # Resolve the label from this read, even when the UUID came from prior history.
         chunk = next(
-            (item for item in (result or {}).get("chunks", []) if item["chunk_id"] == chunk_id),
+            (
+                item
+                for item in (result or {}).get("chunks", [])
+                if item["chunk_id"] == chunk_id
+            ),
             None,
         )
         log_tool_call(
-            context.context.logger, "read_article_chunk",
-            {"chunk_id": chunk_id, "neighbors": neighbors}, chunk,
+            context.context.logger,
+            "read_article_chunk",
+            {"chunk_id": chunk_id, "neighbors": neighbors},
+            chunk,
         )
     return json.dumps(result, ensure_ascii=False)

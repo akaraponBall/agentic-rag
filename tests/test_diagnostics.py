@@ -4,7 +4,7 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,9 +17,9 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
     async def test_chunks_once_per_turn(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
-            redirect_stdout(io.StringIO()) as console,
+            redirect_stderr(io.StringIO()) as console,
         ):
-            logger, path = configure_logging(Path(tmp), "readable")
+            logger, path = configure_logging(Path(tmp), "readable", verbose=True)
             settings = SimpleNamespace(output_tokens=100, context_tokens=32768)
             diagnostics = Diagnostics(logger, settings, [])
             first = {

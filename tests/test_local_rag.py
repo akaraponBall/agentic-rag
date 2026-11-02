@@ -324,6 +324,7 @@ class CliIntegrationTests(unittest.TestCase):
                     "agent_with_tools",
                     "--session-id",
                     "test-user",
+                    "--verbose",
                 ]
                 first = subprocess.run(
                     command,
@@ -337,11 +338,11 @@ class CliIntegrationTests(unittest.TestCase):
                 )
                 self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
                 self.assertIn(
-                    "Assistant> The code", first.stdout, first.stdout + first.stderr
+                    "[Assistant]\nThe code", first.stdout, first.stdout + first.stderr
                 )
-                self.assertIn("[agent chose] search_articles", first.stdout)
-                self.assertIn("launch.md | lines", first.stdout)
-                self.assertIn("switching to Chat Completions", first.stdout)
+                self.assertIn("[agent chose] search_articles", first.stderr)
+                self.assertIn("launch.md | lines", first.stderr)
+                self.assertIn("switching to Chat Completions", first.stderr)
                 self.assertEqual(
                     sum(
                         path.endswith("/responses") for path, _ in ModelHandler.requests
@@ -375,9 +376,17 @@ class CliIntegrationTests(unittest.TestCase):
                 )
                 tool_names = [t["function"]["name"] for t in chats[0]["tools"]]
                 self.assertEqual(chats[0]["reasoning_effort"], "low")
-                self.assertIn("Model-step limit per user turn: 8", str(chats[0]["messages"]))
-                responses = [body for path, body in ModelHandler.requests if path.endswith("/responses")]
-                self.assertTrue(all(body["reasoning"] == {"effort": "low"} for body in responses))
+                self.assertIn(
+                    "Model-step limit per user turn: 8", str(chats[0]["messages"])
+                )
+                responses = [
+                    body
+                    for path, body in ModelHandler.requests
+                    if path.endswith("/responses")
+                ]
+                self.assertTrue(
+                    all(body["reasoning"] == {"effort": "low"} for body in responses)
+                )
                 self.assertEqual(
                     set(tool_names), {"search_articles", "read_article_chunk"}
                 )
@@ -402,9 +411,15 @@ class CliIntegrationTests(unittest.TestCase):
                     cwd=ROOT,
                     timeout=120,
                 )
-                self.assertIn("MaxTurnsExceeded", limited.stdout)
-                last_chat = next(body for path, body in reversed(ModelHandler.requests) if path.endswith("/chat/completions"))
-                self.assertIn("Model-step limit per user turn: 1", str(last_chat["messages"]))
+                self.assertIn("MaxTurnsExceeded", limited.stderr)
+                last_chat = next(
+                    body
+                    for path, body in reversed(ModelHandler.requests)
+                    if path.endswith("/chat/completions")
+                )
+                self.assertIn(
+                    "Model-step limit per user turn: 1", str(last_chat["messages"])
+                )
                 session = SQLiteSession(
                     "test-user:" + manifest["fingerprint"][:16],
                     root / "state/conversations.sqlite3",
@@ -428,13 +443,13 @@ class CliIntegrationTests(unittest.TestCase):
                 captured = b""
                 try:
                     deadline = time.monotonic() + 30
-                    while b"You>" not in captured and time.monotonic() < deadline:
+                    while b"Question>" not in captured and time.monotonic() < deadline:
                         if select.select([child.stdout], [], [], 1)[0]:
                             block = os.read(child.stdout.fileno(), 65536)
                             if not block:
                                 break
                             captured += block
-                    self.assertIn(b"You>", captured)
+                    self.assertIn(b"Question>", captured)
                     child.send_signal(signal.SIGINT)
                     output, errors = child.communicate(timeout=10)
                     self.assertEqual(

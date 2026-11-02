@@ -4,10 +4,14 @@ import hashlib
 import json
 import logging
 import re
-import sys
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from rich.markdown import Markdown
+from rich.text import Text
+
+from .terminal import console
 
 BANGKOK = ZoneInfo("Asia/Bangkok")
 
@@ -54,18 +58,61 @@ class JsonFormatter(logging.Formatter):
 class ConsoleHandler(logging.Handler):
     """Route selected human-readable records without dumping model inputs twice."""
 
+    def __init__(self, verbose=False):
+        super().__init__()
+        self.verbose = verbose
+
     def emit(self, record):
-        if not getattr(record, "console", False):
+        event = getattr(record, "event", "log")
+        conversation = event in {"user_question", "answer"}
+        notice = (
+            event in {"session_reset", "turn_error"}
+            or record.levelno >= logging.WARNING
+        )
+        if (
+            not conversation
+            and not notice
+            and not (self.verbose and getattr(record, "console", False))
+        ):
             return
         try:
-            stream = sys.stderr if getattr(record, "stderr", False) else sys.stdout
             formatter = self.formatter
-            print(formatter.redact(record.getMessage()), file=stream, flush=True)
+            if not isinstance(formatter, JsonFormatter):
+                raise TypeError("ConsoleHandler requires a JsonFormatter")
+            message = formatter.redact(record.getMessage())
+            output = console(stderr=not conversation)
+            if conversation:
+                label, style = (
+                    ("[You]", "bold cyan")
+                    if event == "user_question"
+                    else ("[Assistant]", "bold green")
+                )
+                output.print()
+                output.print(Text(label, style=style))
+                output.print(
+                    Markdown(message)
+                    if event == "answer" and output.is_terminal
+                    else Text(message),
+                    soft_wrap=not output.is_terminal,
+                )
+                output.print()
+            else:
+                style = (
+                    "red"
+                    if record.levelno >= logging.ERROR
+                    else "yellow"
+                    if notice
+                    else "dim"
+                )
+                output.print(
+                    Text(f"[developer · {event}] {message}", style=style),
+                    soft_wrap=not output.is_terminal,
+                )
         except Exception:  # noqa: BLE001 - standard Handler.handleError boundary
             self.handleError(record)
 
 
-def configure_logging(state: Path, conversation_id: str, secrets=()):
+def configure_logging(state: Path, conversation_id: str, secrets=(), *, verbose=False):
     directory = state / "logs"
     directory.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(conversation_id.encode()).hexdigest()[:12]
@@ -79,7 +126,7 @@ def configure_logging(state: Path, conversation_id: str, secrets=()):
     file_handler = logging.FileHandler(path, encoding="utf-8")
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
-    console = ConsoleHandler()
+    console = ConsoleHandler(verbose=verbose)
     console.setFormatter(formatter)
     logger.addHandler(console)
     return logger, path

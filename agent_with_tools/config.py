@@ -40,6 +40,21 @@ class Settings:
         # Preserve the supplied corpus; never move or rewrite the user's articles.
         if "RAG_ARTICLES_DIR" not in os.environ and not articles.exists():
             articles = ROOT / "online_articles"
+        reasoning_effort = os.getenv("REASONING_EFFORT", "").strip().lower() or None
+        if reasoning_effort not in {
+            None,
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        }:
+            raise ValueError(
+                "REASONING_EFFORT must be blank or one of: "
+                "none, minimal, low, medium, high, xhigh, max."
+            )
         settings = cls(
             endpoint=endpoint,
             api_key=os.getenv("LLM_API_KEY") or "local",
@@ -59,22 +74,8 @@ class Settings:
             max_turns=int(os.getenv("TOOL_RETRIES_PER_TURN", "8")),
             timeout=float(os.getenv("TURN_TIMEOUT", "180")),
             bm25_language=os.getenv("RAG_BM25_LANGUAGE", "english"),
-            reasoning_effort=os.getenv("REASONING_EFFORT", "").strip().lower() or None,
+            reasoning_effort=reasoning_effort,
         )
-        if settings.reasoning_effort not in {
-            None,
-            "none",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max",
-        }:
-            raise ValueError(
-                "REASONING_EFFORT must be blank or one of: "
-                "none, minimal, low, medium, high, xhigh, max."
-            )
         if not 0 <= settings.overlap_chars < settings.chunk_chars:
             raise ValueError("Require 0 <= RAG_OVERLAP_CHARS < RAG_CHUNK_CHARS.")
         if (

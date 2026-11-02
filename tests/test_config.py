@@ -1,8 +1,8 @@
 """Reasoning-effort configuration, isolated from the user's .env."""
 
 import os
-import unittest
 import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -43,10 +43,23 @@ class ConfigTests(unittest.TestCase):
                 "TOTAL_CONTEXT_LENGTH=8192\nOUTPUT_TOKENS_PER_TURN=512\n"
                 "TOOL_RETRIES_PER_TURN=3\nTURN_TIMEOUT=45\n"
             )
-            with patch.dict(os.environ, {}, clear=True), patch("agent_with_tools.config.ROOT", root):
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch("agent_with_tools.config.ROOT", root),
+            ):
                 settings = Settings.load()
                 self.assertEqual(settings.reasoning_effort, "high")
-                self.assertEqual((settings.context_tokens, settings.output_tokens,
-                                  settings.max_turns, settings.timeout), (8192, 512, 3, 45))
-            with patch.dict(os.environ, {"REASONING_EFFORT": "low"}, clear=True), patch("agent_with_tools.config.ROOT", root):
+                self.assertEqual(
+                    (
+                        settings.context_tokens,
+                        settings.output_tokens,
+                        settings.max_turns,
+                        settings.timeout,
+                    ),
+                    (8192, 512, 3, 45),
+                )
+            with (
+                patch.dict(os.environ, {"REASONING_EFFORT": "low"}, clear=True),
+                patch("agent_with_tools.config.ROOT", root),
+            ):
                 self.assertEqual(Settings.load().reasoning_effort, "low")

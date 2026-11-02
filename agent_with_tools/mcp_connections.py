@@ -2,8 +2,17 @@
 
 import json
 from contextlib import AsyncExitStack, asynccontextmanager
+from typing import TypedDict
 
-from agents.mcp import MCPServerStdio, MCPServerStreamableHttp
+from agents.mcp import MCPServerStdio, MCPServerStreamableHttp, ToolFilterStatic
+
+
+class MCPServerOptions(TypedDict):
+    name: str
+    cache_tools_list: bool
+    use_structured_content: bool
+    client_session_timeout_seconds: float
+    tool_filter: ToolFilterStatic
 
 
 @asynccontextmanager
@@ -14,7 +23,7 @@ async def connect_mcp_servers(config_path, logger):
             config = json.loads(config_path.read_text(encoding="utf-8"))
             for item in config["servers"]:
                 name = item["name"]
-                options = {
+                options: MCPServerOptions = {
                     "name": name,
                     "cache_tools_list": True,
                     "use_structured_content": True,
