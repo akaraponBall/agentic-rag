@@ -48,6 +48,8 @@ RAG_ARTICLES_DIR=/path/to/articles uv run python -m agent_with_tools
 - `/reset` clears the current SQLite history. Its audit log remains in the same file; use a new session ID for a separate log.
 - Ctrl+C exits, including during a model turn. Ctrl+D/EOF, `/exit`, and `/quit` also exit.
 - Failed/interrupted turns are removed from persisted history; earlier successful turns remain.
+- Every answer ends with `Response time: 1.23 s` in both normal and verbose modes. A monotonic timer measures from question submission until the final answer is ready, including history loading, model requests, and tool execution; startup ingestion and time spent typing are excluded. Failed/cancelled turns show elapsed time with their status. JSONL `turn_duration` events retain numeric `duration_seconds` and `status` for comparisons.
+- A cyan, dimmed activity panel shows model requests, local searches/reads, and Exa searches/fetches as they happen. These are execution updates, not private model reasoning. The panel disappears before the final answer. Ctrl+T hides/shows it during an interactive turn; `/activity`, `/activity show`, or `/activity hide` controls subsequent turns. Start with `--hide-activity` to hide it initially. `/activity last` replays the last turn's activity, including updates collected while hidden, for the current process. Redirected output uses plain `[Activity]` lines instead of a live panel; hidden activity stays out of that output. Activity visibility is independent of `--verbose` developer diagnostics.
 - Corpus/configuration fingerprints namespace SQLite history, so a changed corpus does not replay old source evidence. The log remains grouped by the user-selected conversation ID and records each effective session key.
 
 Memory lives in `.rag/conversations.sqlite3`; it is application-managed `SQLiteSession` history, not model training. The current implementation replays history without automatic summarization. If the context grows too large, use `/reset` or another conversation ID.
@@ -73,7 +75,7 @@ Optional web research
 
 ### Ingestion
 
-The program always invokes the ingestion tool before creating the chat agent. The LLM receives only the search/read tools; it cannot rebuild the corpus during a conversation. Chunking and embedding are internal ingestion steps, rather than extra tools the model must coordinate.
+The program always invokes the ingestion tool before creating the chat agent. The LLM receives the local search/read tools and any configured MCP tools; it cannot rebuild the corpus during a conversation. Chunking and embedding are internal ingestion steps, rather than extra tools the model must coordinate.
 
 Articles are split into overlapping character windows, preferring paragraph/line/word boundaries. Defaults: 1,000 characters with 200 characters of overlap. Source offsets and line ranges are preserved. Local dense embeddings are requested in batches; FastEmbed `Qdrant/bm25` generates sparse vectors, with Qdrant computing IDF.
 
@@ -89,6 +91,8 @@ A fingerprint covers article contents and relevant indexing settings. If unchang
 
 The model may search again or inspect surrounding evidence. Defaults cap each terminal turn at eight model invocations, ten tool executions, and 180 seconds. Results contain source metadata for citations; RRF scores are rankings, not confidence probabilities. Answer grounding and citation formatting still depend on the model and require evaluation.
 
+The prompt requests fresh local retrieval for internal-document and organization-specific questions, including follow-ups. Stable general facts may use training knowledge with that basis disclosed. Changing facts require verification with available web tools; when web access is unavailable or fails, the agent is instructed to disclose that it cannot verify current information. These are model instructions, not deterministic citation checks.
+
 ### Diagnostics and Python logging
 
 The default view shows questions, Markdown answers, progress spinners, and actionable errors. Developer diagnostics are written to the conversation JSONL log. Use `--verbose` to also display ingestion events, selected tools and arguments, full retrieved chunks, per-response token usage (input, output, and total), and turn summaries on **stderr**, separate from the conversation on **stdout**:
@@ -100,7 +104,7 @@ uv run python -m agent_with_tools --verbose 2>developer.log
 
 Each unique chunk is listed once per user turn with its filename, line range, and full text. Repeated retrievals report how many chunks were already listed. Local tools log actual execution arguments in `tool_selected` events; structured `data.arguments` preserves exact chunk UUIDs. Answers are instructed to cite filenames and line ranges.
 
-Model input/output payloads, reasoning, and per-call token messages are omitted. The context-size check still runs internally using a byte-based estimate of instructions, messages, and tool schemas.
+Model input/output payloads and reasoning are omitted. Each completed model response records a `token_usage` event with SDK-reported input, output, and total tokens. The context-size check still runs internally using a byte-based estimate of instructions, messages, and tool schemas.
 
 Standard Python `logging` supplies logger levels, a `FileHandler`, JSON formatting, console output, and exception tracebacks. One append-only file per conversation is stored at:
 
@@ -185,7 +189,7 @@ agent_with_tools/
   mcp_connections.py   optional external MCP connections
   config.py            environment settings
   model.py             ModelCaller: Responses preference and API fallback
-  prompts.py           instructions with the configured model-step limit
+  prompts.py           evidence selection, citations, and uncertainty instructions
 articles/              source articles
 mcp.exa.json           keyless Exa web search/fetch configuration
 notebooks/             earlier RAG experiments

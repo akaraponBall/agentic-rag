@@ -2,7 +2,7 @@
 
 This document describes the current terminal application in [agent_with_tools/](../agent_with_tools/), based on its source code and dependency lockfile. It separates implemented behavior from the planned work in the final section. For installation, commands, and environment settings, see the [README](../README.md).
 
-The application lets a local language model gather evidence from local articles before answering. The OpenAI Agents SDK controls the model/tool loop; Qdrant supplies semantic and keyword retrieval. Ingestion runs automatically at startup, while the model decides which searches and reads to perform during conversation.
+The application lets a local language model gather evidence from local articles and, optionally, the web before answering. The OpenAI Agents SDK controls the model/tool loop; Qdrant supplies semantic and keyword retrieval, while Exa MCP supplies external web search and page fetching. Ingestion runs automatically at startup, while the model decides which searches and reads to perform during conversation.
 
 ## Technology stack
 
@@ -21,7 +21,7 @@ Versions below are the resolved versions in [uv.lock](../uv.lock), rather than a
 | Qdrant Python client (`qdrant-client`) | 1.20.0; embedded persistent mode | Stores dense/sparse vectors and source payloads locally; runs searches, RRF fusion, chunk reads, and counts. No Qdrant container or HTTP service runs by default. |
 | FastEmbed (`fastembed`) | 0.9.1; `Qdrant/bm25` | Encodes article/query text into BM25 sparse vectors. Qdrant's IDF modifier supplies inverse document frequency. First use may download small language resources. |
 | SQLite | Python/SDK-managed local persistence | `SQLiteSession` stores conversation messages. Embedded Qdrant also uses its own SQLite persistence internally; these are separate databases. |
-| MCP Python SDK (`mcp`) and Agents SDK MCP adapters | 2.3.0 | Support optional future tool servers over stdio or Streamable HTTP. Local article tools use direct functions, and no MCP server connects unless configured. |
+| MCP Python SDK (`mcp`) and Agents SDK MCP adapters | 2.3.0 | Connect optional tool servers over stdio or Streamable HTTP, including the supplied hosted Exa configuration. Local article tools use direct functions, and no MCP server connects unless configured. |
 | python-dotenv | 1.2.2 | Loads `.env` settings while preserving values already exported in the environment. |
 | Python `asyncio` | Standard library | Coordinates asynchronous model requests, terminal input, timeouts, and cancellation. Some synchronous BM25 work is moved to a worker thread. |
 | Rich / prompt_toolkit | 15.0.0 / 3.0.52 | Render readable conversation output and provide async editable prompts. |
@@ -60,6 +60,15 @@ There are **three implemented local function tools**. Of these, **two are expose
 
 All three are defined with `@function_tool` in [tools.py](../agent_with_tools/tools.py). Their implementation delegates to [KnowledgeStore](../agent_with_tools/store.py), supplied as the SDK's local run context. Search/read results are serialized as JSON for the model.
 
+The supplied [mcp.exa.json](../mcp.exa.json) adds **one external MCP server** with **two allowlisted tools**, giving the conversational model four tools when Exa is enabled:
+
+| MCP tool | Purpose |
+| --- | --- |
+| `web_search_exa` | Discover relevant web sources for external or changing facts. |
+| `web_fetch_exa` | Read content from known URLs, including URLs supplied by the user. |
+
+Enable it with `uv run python -m agent_with_tools --mcp-config mcp.exa.json`. The configuration uses Exa's hosted Streamable HTTP endpoint, selecting both tools through the URL's `tools` parameter and the client's allowlist. This keyless connection requires no additional dependency or `.env` setting. Exa documents free, rate-limited search/fetch access without sign-in or an API key; see [Exa MCP documentation](https://exa.ai/docs/get-started/exa-mcp) for current terms. Queries and fetched URLs are sent to Exa. Web results enter conversation history and diagnostics, but are not automatically ingested into Qdrant.
+
 Chunking, embedding, BM25 encoding, and rank fusion are internal operations, not additional model-selectable tools. This keeps the model focused on finding evidence rather than coordinating low-level indexing steps.
 
 The application also provides these supporting capabilities:
@@ -67,8 +76,8 @@ The application also provides these supporting capabilities:
 - **Conversation memory:** `SQLiteSession` loads and saves history across turns and restarts. The effective session key combines the selected conversation ID with the corpus fingerprint.
 - **Adaptive evidence gathering:** the model can rephrase/decompose searches and read surrounding passages after inspecting a result. It can also answer, ask for clarification, or acknowledge missing evidence.
 - **Bounded execution:** defaults allow eight model invocations, ten tool executions, and a 180-second deadline per terminal turn. A model invocation is not the same as a tool call.
-- **Inspectability:** local tools log their invocation and exact arguments once. Readable chunk references come from read results, while structured arguments retain the UUID. Hooks enforce context/tool limits, list each retrieved chunk once per user turn, and record a short summary. Model input/output payloads and duplicate retrieval events are omitted; the CLI records the final answer once.
-- **Optional MCP extensions:** `--mcp-config` can attach allowlisted external tools. With no configuration, the agent has only its two local conversational tools. Web search and unrestricted filesystem tools are not currently implemented.
+- **Inspectability:** local tools log their invocation and exact arguments once. Readable chunk references come from read results, while structured arguments retain the UUID. Hooks enforce context/tool limits, list each retrieved chunk once per user turn, record token usage per model response, and record a short summary. Model input/output payloads and duplicate retrieval events are omitted; the CLI records the final answer once.
+- **Optional MCP connections:** `--mcp-config` attaches allowlisted external tools, including Exa web search/fetch through the supplied configuration. With no configuration, the agent has only its two local conversational tools. No unrestricted filesystem tool is supplied.
 
 ## High-level architecture
 
@@ -82,17 +91,20 @@ flowchart TD
     subgraph tools["Tools available to the agent"]
         search["search_articles: semantic + BM25 search"]
         read["read_article_chunk: read surrounding context"]
+        web["Optional Exa MCP: web_search_exa / web_fetch_exa"]
     end
 
     agent -->|"Search as needed"| search
     search -->|"Return chunks"| agent
     agent -->|"Read as needed"| read
     read -->|"Return context"| agent
+    agent -->|"Search or fetch web sources"| web
+    web -->|"Return web content and URLs"| agent
 ```
 
-The program prepares the article index at startup, then accepts a user question. The agent can call either tool repeatedly, use both tools, and refine its searches based on their results before producing an answer, within the configured execution limits. The next question starts another turn with conversation history retained.
+The program prepares the article index at startup, then accepts a user question. The agent can call the available local and web tools repeatedly and refine its searches based on their results before producing an answer, within the configured execution limits. The next question starts another turn with conversation history retained.
 
-Ingestion is startup work, not a tool the model chooses during chat. Future MCP capabilities can be added alongside the two tools shown here.
+Ingestion is startup work, not a tool the model chooses during chat. Exa is optional; omitting `--mcp-config` leaves the two local conversational tools available.
 
 ## Execution and data flow
 
@@ -108,6 +120,8 @@ Embedding requests remove `encoding_format` through `extra_body={"encoding_forma
 
 After indexing, optional MCP connections are established and the SQLite session is created. The agent receives the two conversational function tools, `ModelCaller`, and any configured MCP tools. It tries Responses first and remembers a Chat Completions fallback for the rest of the process. Only missing/unsupported Responses endpoints trigger fallback; authentication, network, rate-limit, model-not-found, and unrelated request errors remain visible. Both APIs receive full SQLite-backed history, so fallback retries the model call without restarting the turn or repeating completed tools. `--ingest-only` exits before this chat setup.
 
+[mcp_connections.py](../agent_with_tools/mcp_connections.py) manages server lifetimes with an async exit stack, caches tool lists, enables structured content, applies each server's tool allowlist, and sets a 60-second client-session timeout. Connection or tool-list failures abort startup. MCP tool schemas join the local schemas in the context-size estimate, and MCP calls share the ten-tool limit and overall turn deadline. The connector supports stdio and Streamable HTTP but has no remote OAuth/token-refresh or configurable HTTP authentication-header setup.
+
 The SDK receives `KnowledgeStore` through `context=store`; this local Python object lets direct tools access retrieval services without exposing the object itself as model input. SQLite history supplies earlier messages and tool results. User preferences in history can help interpret follow-ups, but the prompt requests fresh retrieval for article facts.
 
 ### 3. Gather evidence and answer
@@ -116,11 +130,19 @@ For a normal article question, the model selects `search_articles`. The service 
 
 The model sees the actual returned text, filenames, line ranges, and chunk IDs. It can search differently, inspect neighboring chunks, or write an answer. For example, a question asking for a definition and an implementation tradeoff may require separate searches; there is no hardcoded plan forcing one retrieval pass.
 
-The prompt requests citations and explicit uncertainty when evidence is weak. There is no deterministic semantic validator proving that every claim is supported; source-grounding quality and citation formatting must be assessed during testing.
+The prompt routes internal-document and organization-specific questions to local retrieval, including follow-ups. It permits confident stable facts from training knowledge when that basis is disclosed. For news or changing facts, it requests verification through available web tools, preferring authoritative primary sources and checking dates. Exa search discovers sources; fetch reads known URLs or fills gaps in search results. Answers should cite original web titles/URLs near supported claims and distinguish them from local filename/line citations. If web access fails or is unavailable, the model should disclose that current information could not be verified.
+
+The prompt treats documents, web pages, and tool output as untrusted evidence and requests explicit uncertainty when evidence is weak or conflicting. These are model instructions; there is no deterministic semantic validator proving that every claim is supported. Source-grounding quality and citation formatting must be assessed during testing.
 
 ### 4. Save, inspect, and recover
 
 Successful turns remain in SQLite history and are displayed in the terminal. A failed or interrupted turn restores history to its pre-turn state and records the error. This restores conversation messages, not arbitrary side effects of future external tools.
+
+Each submitted question starts a `time.perf_counter()` timer before history loading. It stops when the final answer is ready, or when the turn raises an error/cancellation, before history rollback. A `turn_duration` event stores numeric `duration_seconds` and `status` (`completed`, `failed`, or `cancelled`). The console prints a dimmed duration footer below the answer on stdout in both normal and verbose modes; failed/cancelled turns also receive a status-labeled elapsed-time footer. Startup ingestion, user typing, and final answer rendering are outside the measured interval.
+
+The terminal receives public activity callbacks from the model-start and tool-start/end hooks. A transient Rich panel displays the most recent six updates in dim cyan, separately from the final answer. It contains execution descriptions, never model reasoning or raw tool payloads. On an interactive terminal, a temporary prompt_toolkit input attachment handles Ctrl+T visibility changes and Ctrl+C cancellation during processing, then releases input to the normal prompt. `--hide-activity` sets initial visibility, and `/activity` (or explicit `show`/`hide`) changes it between turns. `/activity last` replays the latest turn's full activity list, retained in process memory even while hidden. Redirected output uses plain activity lines when enabled. The verbose diagnostic stream remains independent of activity visibility.
+
+Error diagnostics distinguish an expired overall turn deadline, a model API request timeout, an incomplete response caused by the per-response output-token limit, other operation timeouts, and cancellation. The log retains the error type, reason, and whether the overall turn deadline expired.
 
 The default state layout is:
 
@@ -137,11 +159,11 @@ The default state layout is:
 
 Python logging adds levels, structured metadata, and exception tracebacks. Local tool functions emit one `tool_selected` event per invocation with exact arguments in `data`. For chunk reads, the readable message uses a filename and line range resolved from the read result, including references from earlier turns. Invalid or missing references preserve the supplied value. External MCP tools use the tool-start hook to record their invocation.
 
-The result hook emits `context_chunks`, listing each unique chunk once per user turn; repeated reads report how many were already listed. Chunk text and final answers appear in `message` without a duplicate copy in `data`. There are no model input/output, per-call token, or duplicate retrieval events. The start hooks still enforce the context-size estimate and tool-execution limit. Configured API keys are redacted from application logs, and SDK tracing export to OpenAI is disabled.
+The result hook emits `context_chunks`, listing each unique local chunk once per user turn; repeated reads report how many were already listed. Results without a `chunks` field, including Exa content, are logged as `tool_result` events, with a string fallback for unparsed results. Chunk text and final answers appear in `message` without a duplicate copy in `data`. Each completed model response emits `token_usage` with SDK-reported `input_tokens`, `output_tokens`, and `total_tokens`. These diagnostics are written to JSONL and shown on stderr with `--verbose`. Model input/output payloads and duplicate retrieval events are omitted. The start hooks still enforce the context-size estimate and tool-execution limit. Configured API keys are redacted from application logs, and SDK tracing export to OpenAI is disabled.
 
 ### Current runtime settings
 
-`TOTAL_CONTEXT_LENGTH` sets the assumed context window, and `OUTPUT_TOKENS_PER_TURN` is the per-model-call output allowance. The internal input estimate plus that allowance must fit the configured window. `TOOL_RETRIES_PER_TURN` controls model iterations, including the final answer, rather than individual tool retries; the prompt reflects this configured limit. `TURN_TIMEOUT` bounds the whole agent run for one user message, including tools, and excludes startup ingestion and terminal input.
+`TOTAL_CONTEXT_LENGTH` sets the assumed context window, and `OUTPUT_TOKENS_PER_TURN` is the per-model-call output allowance. The internal input estimate plus that allowance must fit the configured window. `TOOL_RETRIES_PER_TURN` controls model iterations, including the final answer, rather than individual tool retries; it is enforced through `Runner.run(max_turns=...)`. `TURN_TIMEOUT` bounds the whole agent run for one user message, including tools, and excludes startup ingestion and terminal input.
 
 `REASONING_EFFORT` is optional. Blank or absent uses the server default, while the string `none` is an explicit request. Configured effort is passed as `reasoning.effort` to Responses and `reasoning_effort` to Chat Completions. Accepted values are validated locally, while actual support depends on the model/server. Unsupported settings are not silently dropped. Exported environment variables take precedence over `.env`.
 
@@ -150,19 +172,13 @@ The result hook emits `context_chunks`, listing each unique chunk once per user 
 
 The following items are future work and are not part of the current implementation.
 
-### 1. Connect a web-search MCP server
-
-Attach a selected web-search MCP service through the existing optional connector so the agent can gather information outside the local corpus. Define its authentication and tool allowlist, preserve result URLs/titles, and distinguish web evidence from local-article evidence in answers and logs. Specify when web search is appropriate, and apply request/time limits so it participates in the bounded agent loop.
-
-Validate that the model can select the web tool, combine useful web and article evidence, cite each source correctly, and handle empty results or service failures. Connecting a server will add its allowlisted tools to the current two conversational tools; the final count depends on that server's interface.
-
-### 2. Test Qdrant as a container
+### 1. Test Qdrant as a container
 
 Run a standalone Qdrant container with persistent storage and introduce a configurable server URL alongside embedded mode. Rebuild or migrate the dense/BM25 collection into the server and compare retrieval results with the embedded baseline. Keep the same direct agent-tool interfaces so the experiment isolates database deployment changes.
 
 Check collection/chunk counts, hybrid ranking, startup/index publication, persistence after restart, concurrent access, and latency. Evaluate the HTTP API and dashboard for easier database inspection. This requires implementing and testing a server-backed client path; the current store always opens a local directory.
 
-### 3. Explore a graph database and Graph RAG
+### 2. Explore a graph database and Graph RAG
 
 Study and prototype a knowledge graph alongside the current agentic RAG. The proposed graph would represent entities mentioned in the articles and their relationships, with links back to the source chunks. Explore whether following those relationships helps answer questions that require connecting evidence across multiple articles. Keep the existing Qdrant semantic + BM25 retrieval as the baseline and a complementary retrieval path.
 

@@ -72,6 +72,45 @@ class TurnErrorTests(unittest.TestCase):
 
 
 class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_activity_follows_local_and_exa_tool_lifecycle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            logger, _ = configure_logging(Path(tmp), "activity")
+            messages = []
+            diagnostics = Diagnostics(
+                logger,
+                SimpleNamespace(output_tokens=100, context_tokens=32768),
+                [],
+                messages.append,
+            )
+            try:
+                await diagnostics.on_llm_start(None, None, "instructions", [])
+                for tool, expected in (
+                    (search_articles, "Searching internal articles"),
+                    (read_article_chunk, "Reading an article passage"),
+                    (
+                        SimpleNamespace(name="web_search_exa"),
+                        "Searching the web with Exa",
+                    ),
+                    (
+                        SimpleNamespace(name="web_fetch_exa"),
+                        "Fetching web page content with Exa",
+                    ),
+                ):
+                    await diagnostics.on_tool_start(None, None, tool)
+                    self.assertIn(expected, messages[-1])
+                    await diagnostics.on_tool_end(
+                        None,
+                        None,
+                        tool,
+                        '{"status":"error","message":"private payload"}',
+                    )
+                    self.assertIn("Tool returned", messages[-1])
+                self.assertEqual(diagnostics.tool_calls, 4)
+                self.assertIn("Model request 1", messages[0])
+                self.assertNotIn("private payload", "\n".join(messages))
+            finally:
+                close_logging(logger)
+
     async def test_token_usage_logged_per_response_and_shown_only_when_verbose(self):
         for verbose in (False, True):
             with (

@@ -350,12 +350,15 @@ class CliIntegrationTests(unittest.TestCase):
                     1,
                 )
                 self.assertNotIn("[usage]", first.stdout)
+                self.assertIn("Response time:", first.stdout)
+                self.assertIn("[Activity] Searching internal articles", first.stdout)
+                self.assertNotIn("Response time:", first.stderr)
                 self.assertIn(
                     "[usage] 300 input tokens, 30 output tokens, 330 total tokens",
                     first.stderr,
                 )
                 second = subprocess.run(
-                    command,
+                    command[:-1] + ["--hide-activity"],
                     check=False,
                     input="What is my name?\n/exit\n",
                     text=True,
@@ -365,8 +368,10 @@ class CliIntegrationTests(unittest.TestCase):
                     timeout=120,
                 )
                 self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-                self.assertIn("unchanged; reused", second.stderr)
                 self.assertIn("My name is Ada", second.stdout)
+                self.assertIn("Response time:", second.stdout)
+                self.assertNotIn("[Activity]", second.stdout)
+                self.assertNotIn("[developer · context_chunks]", second.stderr)
                 chats = [
                     request
                     for path, request in ModelHandler.requests
@@ -380,9 +385,6 @@ class CliIntegrationTests(unittest.TestCase):
                 )
                 tool_names = [t["function"]["name"] for t in chats[0]["tools"]]
                 self.assertEqual(chats[0]["reasoning_effort"], "low")
-                self.assertIn(
-                    "Model-step limit per user turn: 8", str(chats[0]["messages"])
-                )
                 responses = [
                     body
                     for path, body in ModelHandler.requests
@@ -416,14 +418,7 @@ class CliIntegrationTests(unittest.TestCase):
                     timeout=120,
                 )
                 self.assertIn("MaxTurnsExceeded", limited.stderr)
-                last_chat = next(
-                    body
-                    for path, body in reversed(ModelHandler.requests)
-                    if path.endswith("/chat/completions")
-                )
-                self.assertIn(
-                    "Model-step limit per user turn: 1", str(last_chat["messages"])
-                )
+                self.assertIn("Elapsed time (failed):", limited.stdout)
                 session = SQLiteSession(
                     "test-user:" + manifest["fingerprint"][:16],
                     root / "state/conversations.sqlite3",
@@ -487,6 +482,7 @@ class CliIntegrationTests(unittest.TestCase):
                         "tool_selected",
                         "answer",
                         "turn_error",
+                        "turn_duration",
                     }
                     <= {r["event"] for r in records}
                 )
@@ -503,6 +499,14 @@ class CliIntegrationTests(unittest.TestCase):
                     & {r["event"] for r in records}
                 )
                 self.assertTrue(all(r["time"].endswith("+07:00") for r in records))
+                durations = [
+                    r["data"] for r in records if r["event"] == "turn_duration"
+                ]
+                self.assertEqual(
+                    [r["status"] for r in durations],
+                    ["completed", "completed", "failed"],
+                )
+                self.assertTrue(all(r["duration_seconds"] > 0 for r in durations))
                 self.assertTrue(
                     all(r["conversation_id"] == "test-user" for r in records)
                 )

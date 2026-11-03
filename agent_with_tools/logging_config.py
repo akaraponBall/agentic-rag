@@ -64,7 +64,7 @@ class ConsoleHandler(logging.Handler):
 
     def emit(self, record):
         event = getattr(record, "event", "log")
-        conversation = event in {"user_question", "answer"}
+        conversation = event in {"user_question", "answer", "turn_duration"}
         notice = (
             event in {"session_reset", "turn_error"}
             or record.levelno >= logging.WARNING
@@ -81,7 +81,9 @@ class ConsoleHandler(logging.Handler):
                 raise TypeError("ConsoleHandler requires a JsonFormatter")
             message = formatter.redact(record.getMessage())
             output = console(stderr=not conversation)
-            if conversation:
+            if event == "turn_duration":
+                output.print(Text(message, style="dim italic"))
+            elif conversation:
                 label, style = (
                     ("[You]", "bold cyan")
                     if event == "user_question"

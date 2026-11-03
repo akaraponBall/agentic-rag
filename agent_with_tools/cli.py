@@ -5,6 +5,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from agents import (
@@ -87,12 +88,18 @@ def tool_payload(value: Any) -> dict[str, Any]:
 class Diagnostics(RunHooks[KnowledgeStore]):
     """Enforce limits and summarize results; local tools own their invocation logs."""
 
-    def __init__(self, logger, settings, tool_schemas):
+    def __init__(self, logger, settings, tool_schemas, activity=None):
         self.logger, self.settings, self.tool_schemas = logger, settings, tool_schemas
         self.tool_calls = 0
         self.chunks = set()
+        self.activity = activity or (lambda message: None)
+        self.model_calls = 0
 
     async def on_llm_start(self, context, agent, system_prompt, input_items):
+        self.model_calls += 1
+        self.activity(
+            f"Model request {self.model_calls}: reviewing the question and available evidence…"
+        )
         serialized = json.dumps(
             {
                 "instructions": system_prompt,
@@ -127,6 +134,15 @@ class Diagnostics(RunHooks[KnowledgeStore]):
         self.tool_calls += 1
         if self.tool_calls > 10:
             raise RuntimeError("Per-turn limit of 10 tool calls reached")
+        name = getattr(tool, "name", "")
+        self.activity(
+            {
+                "search_articles": "Searching internal articles…",
+                "read_article_chunk": "Reading an article passage and surrounding context…",
+                "web_search_exa": "Searching the web with Exa…",
+                "web_fetch_exa": "Fetching web page content with Exa…",
+            }.get(name, "Running an external tool…")
+        )
         # Local tools log inside their implementations; external MCP tools use this hook.
         if tool is not None and not any(
             tool is local_tool for local_tool in (search_articles, read_article_chunk)
@@ -140,6 +156,7 @@ class Diagnostics(RunHooks[KnowledgeStore]):
             log_tool_call(self.logger, tool.name, arguments)
 
     async def on_tool_end(self, context, agent, tool, result):
+        self.activity("Tool returned; reviewing its result…")
         data: dict[str, Any]
         try:
             data = tool_payload(result)
@@ -237,6 +254,7 @@ async def run(args):
         extra={"event": "startup", "console": True},
     )
     terminal = Terminal(log_path.with_suffix(".history"))
+    terminal.activity_visible = not getattr(args, "hide_activity", False)
     terminal.welcome(settings.model, log_path)
     try:
         store = KnowledgeStore(settings, logger)
@@ -311,6 +329,7 @@ async def run(args):
                         )
                         while True:
                             line = await terminal.ask(terminal_input)
+                            submitted_at = perf_counter()
                             if not line or line.strip().lower() in {"/exit", "/quit"}:
                                 break
                             question = line.strip()
@@ -321,6 +340,9 @@ async def run(args):
                                 continue
                             if question == "/clear":
                                 terminal.clear()
+                                continue
+                            if question.split(maxsplit=1)[0] == "/activity":
+                                terminal.activity_command(question)
                                 continue
                             if question.startswith("/") and question != "/reset":
                                 terminal.output.print(
@@ -335,7 +357,9 @@ async def run(args):
                                 )
                                 continue
                             history = await session.get_items()
-                            diagnostics = Diagnostics(logger, settings, tool_schemas)
+                            diagnostics = Diagnostics(
+                                logger, settings, tool_schemas, terminal.activity
+                            )
                             logger.info(
                                 question,
                                 extra={
@@ -346,8 +370,10 @@ async def run(args):
                                 },
                             )
                             turn_timeout = asyncio.timeout(settings.timeout)
+                            status = "failed"
+                            duration = None
                             try:
-                                with terminal.busy("Thinking and gathering evidence…"):
+                                with terminal.turn_activity():
                                     async with turn_timeout:
                                         result = await Runner.run(
                                             agent,
@@ -358,6 +384,8 @@ async def run(args):
                                             max_turns=settings.max_turns,
                                             run_config=RunConfig(tracing_disabled=True),
                                         )
+                                duration = perf_counter() - submitted_at
+                                status = "completed"
                                 logger.info(
                                     str(result.final_output),
                                     extra={
@@ -366,6 +394,12 @@ async def run(args):
                                     },
                                 )
                             except (Exception, asyncio.CancelledError) as error:
+                                duration = perf_counter() - submitted_at
+                                status = (
+                                    "cancelled"
+                                    if isinstance(error, asyncio.CancelledError)
+                                    else "failed"
+                                )
                                 await session.clear_session()
                                 await session.add_items(history)
                                 log_turn_error(
@@ -378,6 +412,18 @@ async def run(args):
                                 if isinstance(error, asyncio.CancelledError):
                                     raise
                             finally:
+                                logger.info(
+                                    f"Response time: {duration:.2f} s"
+                                    if status == "completed"
+                                    else f"Elapsed time ({status}): {duration:.2f} s",
+                                    extra={
+                                        "event": "turn_duration",
+                                        "data": {
+                                            "duration_seconds": duration,
+                                            "status": status,
+                                        },
+                                    },
+                                )
                                 diagnostics.summary()
                 finally:
                     session.close()
@@ -414,6 +460,11 @@ def main():
         help="Optional MCP JSON configuration; use mcp.exa.json for Exa web search/fetch.",
     )
     parser.add_argument(
+        "--hide-activity",
+        action="store_true",
+        help="Hide activity updates initially; /activity or Ctrl+T toggles visibility.",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Show developer diagnostics, including full retrieved chunks, on stderr.",
@@ -421,7 +472,7 @@ def main():
     args = parser.parse_args()
     try:
         asyncio.run(run(args))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         print("\nSession ended.")
     except Exception as error:  # noqa: BLE001 - final CLI error boundary
         print(f"Startup failed: {type(error).__name__}: {error}", file=sys.stderr)
