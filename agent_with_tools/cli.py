@@ -16,8 +16,9 @@ from agents import (
     SQLiteSession,
     set_tracing_disabled,
 )
+from agents.exceptions import ModelBehaviorError
 from agents.tool_context import ToolContext
-from openai import AsyncOpenAI
+from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
 from .config import Settings
@@ -28,6 +29,44 @@ from .prompts import INSTRUCTIONS
 from .store import KnowledgeStore
 from .terminal import HELP, Terminal
 from .tools import ingest_articles, log_tool_call, read_article_chunk, search_articles
+
+
+def log_turn_error(logger, error, settings, log_path, *, turn_timed_out=False):
+    """Explain turn failures without confusing request and overall deadlines."""
+    detail = str(error).strip()
+    if turn_timed_out:
+        reason = (
+            f"Turn exceeded TURN_TIMEOUT={settings.timeout:g} seconds across model "
+            "requests and tool executions."
+        )
+    elif isinstance(error, APITimeoutError):
+        reason = "Model API request timed out before completing."
+    elif isinstance(error, ModelBehaviorError) and "max_output_tokens" in detail:
+        reason = (
+            "Model response was incomplete because it reached its output-token "
+            f"limit (OUTPUT_TOKENS_PER_TURN={settings.output_tokens}, per response)."
+        )
+    elif isinstance(error, TimeoutError):
+        reason = "An operation timed out before the overall turn deadline expired."
+    elif isinstance(error, asyncio.CancelledError):
+        reason = "Turn was cancelled."
+    else:
+        reason = detail or "No additional error details were provided."
+    if detail and detail != reason:
+        reason += f" Details: {detail}"
+    logger.exception(
+        f"[error] {type(error).__name__}: {reason}\n"
+        f"Failed turn removed from memory. Details: {log_path}",
+        extra={
+            "event": "turn_error",
+            "console": True,
+            "data": {
+                "error_type": type(error).__name__,
+                "reason": reason,
+                "turn_timed_out": turn_timed_out,
+            },
+        },
+    )
 
 
 def tool_payload(value: Any) -> dict[str, Any]:
@@ -70,6 +109,19 @@ class Diagnostics(RunHooks[KnowledgeStore]):
                 "Estimated context exceeds the configured window. Use /reset, "
                 "a smaller retrieval limit, or configure TOTAL_CONTEXT_LENGTH to the real model limit."
             )
+
+    async def on_llm_end(self, context, agent, response):
+        usage = response.usage
+        data = {
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "total_tokens": usage.total_tokens,
+        }
+        self.logger.info(
+            f"[usage] {usage.input_tokens} input tokens, "
+            f"{usage.output_tokens} output tokens, {usage.total_tokens} total tokens.",
+            extra={"event": "token_usage", "data": data, "console": True},
+        )
 
     async def on_tool_start(self, context, agent, tool):
         self.tool_calls += 1
@@ -239,9 +291,7 @@ async def run(args):
                     ) as client:
                         agent = Agent[KnowledgeStore](
                             name="Article researcher",
-                            instructions=INSTRUCTIONS.format(
-                                max_turns=settings.max_turns
-                            ),
+                            instructions=INSTRUCTIONS,
                             model=ModelCaller(
                                 model=settings.model,
                                 openai_client=client,
@@ -295,9 +345,10 @@ async def run(args):
                                     },
                                 },
                             )
+                            turn_timeout = asyncio.timeout(settings.timeout)
                             try:
                                 with terminal.busy("Thinking and gathering evidence…"):
-                                    async with asyncio.timeout(settings.timeout):
+                                    async with turn_timeout:
                                         result = await Runner.run(
                                             agent,
                                             question,
@@ -317,10 +368,12 @@ async def run(args):
                             except (Exception, asyncio.CancelledError) as error:
                                 await session.clear_session()
                                 await session.add_items(history)
-                                logger.exception(
-                                    f"[error] {type(error).__name__}\n"
-                                    f"Failed turn removed from memory. Details: {log_path}",
-                                    extra={"event": "turn_error", "console": True},
+                                log_turn_error(
+                                    logger,
+                                    error,
+                                    settings,
+                                    log_path,
+                                    turn_timed_out=turn_timeout.expired(),
                                 )
                                 if isinstance(error, asyncio.CancelledError):
                                     raise
@@ -358,7 +411,7 @@ def main():
     parser.add_argument(
         "--mcp-config",
         type=Path,
-        help="Optional JSON configuration for future MCP capabilities.",
+        help="Optional MCP JSON configuration; use mcp.exa.json for Exa web search/fetch.",
     )
     parser.add_argument(
         "--verbose",

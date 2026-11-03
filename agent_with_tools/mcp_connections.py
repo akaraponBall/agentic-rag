@@ -1,4 +1,4 @@
-"""Optional MCP connections for future capabilities, separate from local RAG."""
+"""Optional MCP connections for external capabilities, separate from local RAG."""
 
 import json
 from contextlib import AsyncExitStack, asynccontextmanager

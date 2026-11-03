@@ -8,12 +8,125 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 
-from agent_with_tools.cli import Diagnostics
+import httpx
+from agents.exceptions import ModelBehaviorError
+from agents.items import ModelResponse
+from agents.usage import Usage
+from openai import APITimeoutError
+
+from agent_with_tools.cli import Diagnostics, log_turn_error
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.tools import read_article_chunk, search_articles
 
 
+class TurnErrorTests(unittest.TestCase):
+    def test_error_reasons_visible_without_verbose_and_tracebacks_preserved(self):
+        settings = SimpleNamespace(timeout=300.0, output_tokens=5000)
+        cases = (
+            (TimeoutError(), True, "TURN_TIMEOUT=300 seconds"),
+            (TimeoutError("tool deadline"), False, "An operation timed out"),
+            (
+                APITimeoutError(request=httpx.Request("POST", "http://fixture/v1")),
+                False,
+                "Model API request timed out",
+            ),
+            (
+                ModelBehaviorError(
+                    "response.incomplete; incomplete_details=IncompleteDetails(reason='max_output_tokens')"
+                ),
+                False,
+                "OUTPUT_TOKENS_PER_TURN=5000, per response",
+            ),
+            (ModelBehaviorError("Unknown tool: private-key"), False, "Unknown tool"),
+            (ValueError("Invalid configuration"), False, "Invalid configuration"),
+            (RuntimeError(), False, "No additional error details were provided"),
+        )
+        for error, timed_out, expected in cases:
+            with (
+                self.subTest(error=type(error).__name__, timed_out=timed_out),
+                tempfile.TemporaryDirectory() as tmp,
+                redirect_stderr(io.StringIO()) as console,
+            ):
+                logger, path = configure_logging(Path(tmp), "errors", ["private-key"])
+                try:
+                    try:
+                        raise error
+                    except type(error) as caught:
+                        log_turn_error(
+                            logger, caught, settings, path, turn_timed_out=timed_out
+                        )
+                    record = json.loads(path.read_text())
+                    self.assertIn(expected, console.getvalue())
+                    self.assertIn(expected, record["data"]["reason"])
+                    self.assertEqual(record["data"]["turn_timed_out"], timed_out)
+                    self.assertEqual(record["data"]["error_type"], type(error).__name__)
+                    self.assertIn("Traceback", record["traceback"])
+                    self.assertNotIn("Traceback", console.getvalue())
+                    self.assertNotIn(
+                        "private-key", console.getvalue() + path.read_text()
+                    )
+                    if "private-key" in str(error):
+                        self.assertIn("[REDACTED]", console.getvalue())
+                finally:
+                    close_logging(logger)
+
+
 class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_token_usage_logged_per_response_and_shown_only_when_verbose(self):
+        for verbose in (False, True):
+            with (
+                self.subTest(verbose=verbose),
+                tempfile.TemporaryDirectory() as tmp,
+                redirect_stderr(io.StringIO()) as console,
+            ):
+                logger, path = configure_logging(Path(tmp), "usage", verbose=verbose)
+                diagnostics = Diagnostics(logger, None, [])
+                try:
+                    for input_tokens, output_tokens in ((100, 20), (150, 30)):
+                        await diagnostics.on_llm_end(
+                            None,
+                            None,
+                            ModelResponse(
+                                output=[],
+                                usage=Usage(
+                                    requests=1,
+                                    input_tokens=input_tokens,
+                                    output_tokens=output_tokens,
+                                    total_tokens=input_tokens + output_tokens,
+                                ),
+                                response_id=None,
+                            ),
+                        )
+                    records = [
+                        json.loads(line) for line in path.read_text().splitlines()
+                    ]
+                    self.assertEqual([r["event"] for r in records], ["token_usage"] * 2)
+                    self.assertEqual(
+                        [r["data"] for r in records],
+                        [
+                            {
+                                "input_tokens": 100,
+                                "output_tokens": 20,
+                                "total_tokens": 120,
+                            },
+                            {
+                                "input_tokens": 150,
+                                "output_tokens": 30,
+                                "total_tokens": 180,
+                            },
+                        ],
+                    )
+                    self.assertEqual(
+                        console.getvalue().count("[usage]"), 2 if verbose else 0
+                    )
+                    if verbose:
+                        self.assertIn(
+                            "100 input tokens, 20 output tokens, 120 total tokens",
+                            console.getvalue(),
+                        )
+                finally:
+                    close_logging(logger)
+
     async def test_chunks_once_per_turn(self):
         with (
             tempfile.TemporaryDirectory() as tmp,

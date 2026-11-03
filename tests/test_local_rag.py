@@ -350,6 +350,10 @@ class CliIntegrationTests(unittest.TestCase):
                     1,
                 )
                 self.assertNotIn("[usage]", first.stdout)
+                self.assertIn(
+                    "[usage] 300 input tokens, 30 output tokens, 330 total tokens",
+                    first.stderr,
+                )
                 second = subprocess.run(
                     command,
                     check=False,

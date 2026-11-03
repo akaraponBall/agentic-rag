@@ -79,6 +79,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
             context,
             None,
             SimpleNamespace(
+                usage=SimpleNamespace(input_tokens=10, output_tokens=5, total_tokens=15),
                 output=[
                     SimpleNamespace(
                         type="function_call",
@@ -92,7 +93,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
         result = await search_articles.on_invoke_tool(context, json.dumps(arguments))
         await diagnostics.on_tool_end(context, None, search_articles, result)
         events = [call.kwargs["extra"]["event"] for call in logger.info.call_args_list]
-        self.assertEqual(events, ["tool_selected", "context_chunks"])
+        self.assertEqual(events, ["token_usage", "tool_selected", "context_chunks"])
 
     async def test_external_tool_hook_keeps_arguments(self):
         logger = Mock()

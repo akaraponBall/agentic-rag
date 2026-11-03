@@ -2,7 +2,7 @@
 
 A terminal knowledge assistant built with the **OpenAI Agents SDK**, local OpenAI-compatible chat/embedding models, and **Qdrant semantic + BM25 retrieval**. The agent chooses when to search, rephrase a query, or read neighboring chunks before answering. SQLite sessions preserve conversation history, and one JSONL log per conversation makes its actions inspectable.
 
-Local ingestion and retrieval use direct `@function_tool` tools. Optional MCP connections are available for future external capabilities such as web search or filesystem access; neither capability is implemented or required for local article chat.
+Local ingestion and retrieval use direct `@function_tool` tools. Optional Exa MCP provides web search and page fetching using the supplied `mcp.exa.json` configuration. Local article chat also works without web access.
 
 ## Quick start
 
@@ -67,8 +67,8 @@ Conversation
     -> Qdrant evidence with filenames, line ranges, and chunk IDs
     -> further searches/reads or a source-referenced answer
 
-Optional future extensions
-  Agents SDK -> configured MCP servers -> additional capabilities
+Optional web research
+  Agents SDK -> Exa MCP -> web search / page fetching -> URL-cited answer
 ```
 
 ### Ingestion
@@ -91,7 +91,7 @@ The model may search again or inspect surrounding evidence. Defaults cap each te
 
 ### Diagnostics and Python logging
 
-The default view shows questions, Markdown answers, progress spinners, and actionable errors. Developer diagnostics are written to the conversation JSONL log. Use `--verbose` to also display ingestion events, selected tools and arguments, full retrieved chunks, and turn summaries on **stderr**, separate from the conversation on **stdout**:
+The default view shows questions, Markdown answers, progress spinners, and actionable errors. Developer diagnostics are written to the conversation JSONL log. Use `--verbose` to also display ingestion events, selected tools and arguments, full retrieved chunks, per-response token usage (input, output, and total), and turn summaries on **stderr**, separate from the conversation on **stdout**:
 
 ```bash
 uv run python -m agent_with_tools --verbose
@@ -136,7 +136,20 @@ Set `REASONING_EFFORT=medium` in `.env` to request a reasoning effort on each mo
 
 ## Optional MCP connections
 
-Local article tools do not need MCP. To attach additional tools later, supply a trusted configuration file:
+To enable Exa web search and page fetching, run from the project directory:
+
+```bash
+uv run python -m agent_with_tools --mcp-config mcp.exa.json
+# Include --verbose to see tool calls and results.
+```
+
+The supplied configuration connects to Exa's hosted Streamable HTTP server and exposes only `web_search_exa` and `web_fetch_exa`. Both the endpoint's `tools` parameter and the client's tool allowlist restrict the available Exa tools. Existing local search/read tools remain available.
+
+No API key, account, new dependency, or `.env` change is required for this keyless connection. Exa provides free, rate-limited search and fetch access; it is not unlimited. See [Exa MCP documentation](https://exa.ai/docs/get-started/exa-mcp) for current access terms. If a request fails or hits a limit, the agent should disclose that it could not verify current information. Connection failures fail startup. An authenticated connection can be added separately if higher limits become necessary.
+
+Try asking `Search the web for recent Qdrant releases and cite the official sources`, or `Fetch https://example.com and summarize the page`. The agent chooses when to search or fetch and cites original URLs. Web evidence is used in the conversation; it is not automatically added to the local article index. Queries and fetched URLs are sent to Exa; tool results are included in the conversation diagnostics.
+
+Omit `--mcp-config` to run without external tools. To attach another MCP server, supply a trusted configuration file:
 
 ```bash
 uv run python -m agent_with_tools --mcp-config /path/to/mcp.json
@@ -169,11 +182,12 @@ agent_with_tools/
   store.py             chunking, embedding, ingestion, Qdrant retrieval
   logging_config.py    conversation/developer routing and JSON/Bangkok formatting
   terminal.py          Rich rendering and prompt_toolkit input/history
-  mcp_connections.py   optional future MCP connections
+  mcp_connections.py   optional external MCP connections
   config.py            environment settings
   model.py             ModelCaller: Responses preference and API fallback
   prompts.py           instructions with the configured model-step limit
 articles/              source articles
+mcp.exa.json           keyless Exa web search/fetch configuration
 notebooks/             earlier RAG experiments
 tests/                 retrieval, logging, SDK, lifecycle, and MCP-extension tests
 docs/                  implementation and professional-project design notes
