@@ -1,6 +1,6 @@
 # Agentic RAG with local models
 
-A terminal knowledge assistant built with the **OpenAI Agents SDK**, local OpenAI-compatible chat/embedding models, and **Qdrant semantic + BM25 retrieval**. The agent chooses when to search, rephrase a query, or read neighboring chunks before answering. SQLite sessions preserve conversation history, and one JSONL log per conversation makes its actions inspectable.
+A terminal knowledge assistant built with the **OpenAI Agents SDK**, local OpenAI-compatible chat/embedding models, and **Qdrant semantic + BM25 retrieval**. The agent chooses when to search, rephrase a query, or read neighboring chunks before answering. SQLite sessions preserve conversation history. Concise JSONL logs provide local diagnostics, and optional Langfuse Cloud tracing visualizes model and tool activity.
 
 Local ingestion and retrieval use direct `@function_tool` tools. Optional Exa MCP provides web search and page fetching using the supplied `mcp.exa.json` configuration. Local article chat also works without web access.
 
@@ -42,7 +42,7 @@ RAG_ARTICLES_DIR=/path/to/articles uv run python -m agent_with_tools
 ```
 
 - `--session-id` defaults to your operating-system username. Reusing it resumes completed conversation turns across restarts; a different ID starts a separate conversation and log file.
-- Questions and answers use distinct `[You]` and `[Assistant]` labels. Terminal answers render Markdown, including code blocks; redirected output stays plain with no ANSI escapes. `NO_COLOR` disables output styling.
+- The terminal welcome identifies the agent as `local assistant`. Questions and answers use distinct `[You]` and `[Assistant]` labels. Terminal answers render Markdown, including code blocks; redirected output stays plain with no ANSI escapes. `NO_COLOR` disables output styling.
 - Enter sends your message; Esc then Enter inserts a newline. Multiline paste is supported. Up/Down recalls input, and Tab completes slash commands. Input history is saved per conversation beside its JSONL log (`.history`); it contains plaintext prompts.
 - `/help` shows shortcuts. `/clear` clears the screen without changing model memory.
 - `/reset` clears the current SQLite history. Its audit log remains in the same file; use a new session ID for a separate log.
@@ -95,26 +95,50 @@ The prompt requests fresh local retrieval for internal-document and organization
 
 ### Diagnostics and Python logging
 
-The default view shows questions, Markdown answers, progress spinners, and actionable errors. Developer diagnostics are written to the conversation JSONL log. Use `--verbose` to also display ingestion events, selected tools and arguments, full retrieved chunks, per-response token usage (input, output, and total), and turn summaries on **stderr**, separate from the conversation on **stdout**:
+The default view shows questions, Markdown answers, progress spinners, and actionable errors. High-level diagnostics are written to the conversation JSONL log. Use `--verbose` to also display ingestion events, selected tools and arguments, full retrieved chunks, per-response token usage (input, output, and total), and turn summaries on **stderr**, separate from the conversation on **stdout**:
 
 ```bash
 uv run python -m agent_with_tools --verbose
 uv run python -m agent_with_tools --verbose 2>developer.log
 ```
 
-Each unique chunk is listed once per user turn with its filename, line range, and full text. Repeated retrievals report how many chunks were already listed. Local tools log actual execution arguments in `tool_selected` events; structured `data.arguments` preserves exact chunk UUIDs. Answers are instructed to cite filenames and line ranges.
+Verbose console diagnostics list retrieved text once per turn, tool arguments, and per-response token usage. JSONL files instead store concise event summaries: question/answer character counts, selected tool names, retrieval counts, token usage, duration/status, and Langfuse trace IDs. Prompts, answers, tool arguments/results, and retrieved passage bodies are omitted from these records. Error fields and traceback tails are bounded. Existing log entries remain unchanged.
 
-Model input/output payloads and reasoning are omitted. Each completed model response records a `token_usage` event with SDK-reported input, output, and total tokens. The context-size check still runs internally using a byte-based estimate of instructions, messages, and tool schemas.
+One append-only file per conversation is stored at `.rag/logs/conversation-<safe-session-id>-<id-hash>.jsonl`, with Asia/Bangkok timestamps. Retention and automatic rotation are not implemented. SQLite and terminal input history still preserve conversation text.
 
-Standard Python `logging` supplies logger levels, a `FileHandler`, JSON formatting, console output, and exception tracebacks. One append-only file per conversation is stored at:
+### Langfuse Cloud observability
 
-```text
-.rag/logs/conversation-<safe-session-id>-<id-hash>.jsonl
+The CLI uses Langfuse 5.1.0 and OpenInference Agents instrumentation 2.7.0 (resolved versions in `uv.lock`). After `uv sync`, create a Langfuse Cloud project and put its credentials in your local `.env`:
+
+```dotenv
+LANGFUSE_ENABLED=auto
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
 ```
 
-Reusing a conversation ID appends to that same file across restarts. Ingestion, questions, tool selections, retrieved chunks, answers, errors, and optional MCP connection events go into it. Retrieval content is recorded in `context_chunks` events, without duplicate `hybrid_search`, `read_chunk`, `tool_start`, or `tool_end` events. Chunk text and final answers appear only in their event's `message`, rather than being repeated in `data`. Each record includes `time`, `level`, `logger`, `conversation_id`, `event`, `message`, and `data`. Times use **Asia/Bangkok**, with an explicit `+07:00` offset. Existing log entries remain unchanged.
+Use your project's region: EU `https://cloud.langfuse.com`, US `https://us.cloud.langfuse.com`, or Japan `https://jp.cloud.langfuse.com`. Do not commit or share secret keys. `auto` enables tracing when both keys are present; neither key keeps it off. Partial credentials fail with a configuration error. `true` requires both keys; `false` disables tracing even with keys configured.
 
-SDK tracing export to OpenAI is disabled. Application log formatters redact configured API keys, but logs and SQLite history still contain article/conversation text. Local state is gitignored. Retention and automatic log rotation are not implemented.
+Run the CLI normally. Each question creates a `rag-turn` trace with the question and final answer, nested agent/model/tool observations, available token usage, model inputs/outputs, and tool arguments/results. Turns share the corpus-namespaced SQLite session ID. A `langfuse_trace` JSONL event contains the trace ID for correlation. The default OpenAI tracing exporter is removed; traces go only through the Langfuse integration. Configured model, embedding, and Langfuse credentials are redacted from exported span attributes. Public article and conversation text are sent to the configured Langfuse service.
+
+OpenTelemetry span attributes default to a 4096-item budget in this application because OpenInference expands messages and tool schemas into individual attributes. Set `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` to override it. Smaller budgets can drop payloads and trigger "Attributes dict is full" warnings. The trace graph contains these observations:
+
+| Node | Source and purpose | Input/output |
+|---|---|---|
+| `rag-turn` | Application wrapper around one user question | Question and final answer |
+| `AI assistant workflow` | Our SDK workflow name; may appear as workflow/task grouping observations | Usually undefined |
+| `local assistant` | Our configured SDK agent name | Usually undefined |
+| `turn` | SDK-created iteration of the model/tool loop | Usually undefined |
+| `response` / `generation` | Model invocation, depending on the API path | Model request/response, model name, and available usage |
+| Tool name, when invoked | Local or MCP tool execution | Arguments and results |
+
+The workflow, agent, and turn nodes come from the Agents SDK/OpenInference integration. Langfuse renders the exported observations; undefined input/output on grouping nodes is expected. Use `rag-turn`, generation nodes, and tool nodes to inspect payloads. Restart the CLI after a naming or configuration change; existing traces keep their original names and data.
+
+Reasoning is captured only if the server returns it and instrumentation preserves it; `REASONING_EFFORT` alone does not guarantee visible thinking. Custom model costs may require custom pricing in Langfuse. Startup ingestion, embedding internals, and database operations are not automatically traced by this Agents integration. Export runs in the background and is flushed on CLI shutdown; failed export can lose traces without failing the conversation. Enabled tracing does not imply that authentication or cloud delivery has been verified.
+
+To verify cloud delivery, ask a question that invokes local retrieval, inspect the corresponding trace in Langfuse, and confirm generations, tool results, tokens, model name, hierarchy, and session grouping. Also test a failed turn and your model's reasoning output. Cloud delivery has been verified with a live greeting: the generation observation contained model input/output, model name, usage, and reasoning-token counts. Live retrieval/tool and failure-path inspection should also be performed for your workflow. The local automated audit uses an in-memory exporter and deterministic model/tool fixtures for both Responses and Chat Completions fallback.
+
+To move to self-hosting later, change `LANGFUSE_BASE_URL` and the project keys. The instrumentation stays the same. See the [Langfuse Agents integration](https://langfuse.com/integrations/frameworks/openai-agents).
 
 ## Configuration
 
@@ -131,12 +155,27 @@ SDK tracing export to OpenAI is disabled. Application log formatters redact conf
 | `RAG_CHUNK_CHARS` / `RAG_OVERLAP_CHARS` | `1000` / `200` | Character-based chunking |
 | `RAG_BATCH_SIZE` | `16` | Embedding/indexing batch size |
 | `RAG_BM25_LANGUAGE` | `english` | Supported FastEmbed analyzer language |
+| `RAG_SEARCH_EMBEDDING_TIMEOUT` | `10` | Query embedding HTTP timeout in seconds; no HTTP retries before local BM25 fallback |
 | `TOTAL_CONTEXT_LENGTH` | `32768` | Set to the actual model-server context limit |
 | `OUTPUT_TOKENS_PER_TURN` | `2000` | Per-call completion limit |
 | `TOOL_RETRIES_PER_TURN` | `8` | Maximum model invocations per terminal turn |
 | `TURN_TIMEOUT` | `180` | Turn deadline in seconds |
+| `LANGFUSE_ENABLED` | `auto` | Enable with both keys present; `true` requires keys, `false` disables tracing |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | Unset | Langfuse project credentials, separate from model credentials |
+| `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Langfuse project region or self-hosted endpoint |
+| `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` | `4096` | Span attribute budget; uses `OTEL_ATTRIBUTE_COUNT_LIMIT` when the span-specific setting is absent |
 
 Set `REASONING_EFFORT=medium` in `.env` to request a reasoning effort on each model call, then restart the CLI. Blank or absent leaves the parameter unset; the literal `none` explicitly requests no reasoning where supported. The SDK sends `reasoning: {"effort": "medium"}` to Responses and `reasoning_effort: "medium"` to Chat Completions, including after API fallback. Your model/server must support the requested value; unsupported-setting errors remain visible rather than silently dropping your preference.
+
+`search_articles` is an internal tool, but hybrid search embeds each query through
+the configured embedding API before searching the local index. A connection error
+or timeout now falls back to local BM25 keyword search, returning `status: degraded`,
+`retrieval: BM25 only`, and a warning, also logged as `search_degraded`. These results
+use `bm25_score` rather than `rrf_score`. Keyword retrieval can miss paraphrases and
+cross-language matches; disclose this limitation, including when no chunks match.
+Authentication, malformed-vector, and index errors still fail visibly. Ingestion
+still requires embeddings and keeps its existing timeout/retry policy.
+`read_article_chunk` reads the local index directly and makes no embedding request.
 
 ## Optional MCP connections
 
@@ -184,7 +223,8 @@ agent_with_tools/
   cli.py               terminal, SDK loop, history, diagnostics, lifecycle
   tools.py             direct @function_tool definitions
   store.py             chunking, embedding, ingestion, Qdrant retrieval
-  logging_config.py    conversation/developer routing and JSON/Bangkok formatting
+  logging_config.py    concise JSONL summaries and console/Bangkok formatting
+  observability.py     optional Langfuse tracing, masking, and export lifecycle
   terminal.py          Rich rendering and prompt_toolkit input/history
   mcp_connections.py   optional external MCP connections
   config.py            environment settings
@@ -205,7 +245,7 @@ Local state: `.rag/qdrant/` contains embedded Qdrant persistence; `.rag/index.js
 uv run python -m unittest discover -s tests -v
 ```
 
-Tests use real embedded Qdrant and BM25 with deterministic embedding, Responses, and Chat Completions fixtures. They cover retrieval, neighbor reads, source-span preservation, adaptive splitting, snapshot reuse/rebuild failures, direct tool execution, SQLite restart memory, failed-turn rollback, Ctrl+C cleanup, unified JSON logs, secret redaction, Bangkok timestamps, optional MCP connectivity, API fallback, reasoning-effort configuration, and deduplicated tool/chunk logs. The loopback fixture needs permission to bind a local socket; first-time BM25 setup needs network access. These checks verify implementation behavior, not local-model answer accuracy.
+Tests use real embedded Qdrant and BM25 with deterministic embedding, Responses, and Chat Completions fixtures. They cover retrieval, neighbor reads, source-span preservation, adaptive splitting, snapshot reuse/rebuild failures, direct tool execution, SQLite restart memory, failed-turn rollback, Ctrl+C cleanup, unified JSON logs, secret redaction, Bangkok timestamps, optional MCP connectivity, API fallback, reasoning-effort configuration, and deduplicated console tool/chunk diagnostics. Langfuse tests audit real SDK spans with an in-memory exporter for both model APIs, credential masking, session grouping, failure/cancellation marking, and a 180-message history exceeding the old 128-attribute budget. They also check that JSONL omits conversation and tool payloads while console rendering remains intact. The loopback fixture needs permission to bind a local socket; first-time BM25 setup needs network access. These checks verify implementation behavior, not local-model answer accuracy.
 
 This is a local experiment: no PDF/OCR/HTML ingestion, production authorization layer, reranker, automatic history compaction, exhaustive database aggregation, or deterministic semantic citation verifier is implemented. English BM25 is the default; evaluate tokenization before using other languages, particularly Thai. The splitter can cut tables/code blocks. Model capability, source quality, and retrieval settings all affect answer quality.
 

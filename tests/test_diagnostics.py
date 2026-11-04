@@ -233,7 +233,7 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                     ],
                 )
                 for text in (first["text"], second["text"]):
-                    self.assertEqual(raw.count(text), 1)
+                    self.assertEqual(raw.count(text), 0)
                     self.assertEqual(console.getvalue().count(text), 1)
                 for text in (
                     first["chunk_id"],
@@ -251,7 +251,7 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                 # A new user turn should display the same evidence again.
                 new_turn = Diagnostics(logger, settings, [])
                 await new_turn.on_tool_end(None, None, search, {"chunks": [first]})
-                self.assertEqual(path.read_text().count(first["text"]), 2)
+                self.assertEqual(path.read_text().count(first["text"]), 0)
             finally:
                 close_logging(logger)
 

@@ -37,8 +37,40 @@ class JsonFormatter(logging.Formatter):
             "message": record.getMessage(),
             "data": getattr(record, "data", {}),
         }
+        # Keep console presentation independent of concise on-disk records.
+        event = data["event"]
+        if event in {"user_question", "answer"}:
+            data["data"] = {**data["data"], "characters": len(data["message"])}
+            data["message"] = (
+                "Question submitted."
+                if event == "user_question"
+                else "Answer generated."
+            )
+        elif event == "tool_selected":
+            data["data"] = {"name": data["data"].get("name")}
+            data["message"] = f"Tool selected: {data['data']['name']}"
+        elif event == "context_chunks":
+            data["message"] = data["message"].split("\n", 1)[0]
+        elif event == "tool_result":
+            data["message"] = "External tool returned."
+
+        # Bound individual fields, including unexpected error/server payloads.
+        def concise(value):
+            if isinstance(value, str):
+                value = self.redact(value)
+                return value if len(value) <= 1000 else value[:1000] + "… [truncated]"
+            if isinstance(value, dict):
+                return {key: concise(item) for key, item in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [concise(item) for item in value[:20]]
+            return value
+
+        data = concise(data)
         if record.exc_info:
-            data["traceback"] = self.formatException(record.exc_info)
+            data["error_type"] = record.exc_info[0].__name__
+            data["traceback"] = self.redact(self.formatException(record.exc_info))[
+                -2000:
+            ]
 
         # Redact before serialization so credentials with quotes/backslashes are
         # removed as well. Re-encoding preserves valid JSON for every record.

@@ -2,7 +2,7 @@
 
 This document describes the current terminal application in [agent_with_tools/](../agent_with_tools/), based on its source code and dependency lockfile. It separates implemented behavior from the planned work in the final section. For installation, commands, and environment settings, see the [README](../README.md).
 
-The application lets a local language model gather evidence from local articles and, optionally, the web before answering. The OpenAI Agents SDK controls the model/tool loop; Qdrant supplies semantic and keyword retrieval, while Exa MCP supplies external web search and page fetching. Ingestion runs automatically at startup, while the model decides which searches and reads to perform during conversation.
+The application lets a local language model gather evidence from local articles and, optionally, the web before answering. The OpenAI Agents SDK controls the model/tool loop; Qdrant supplies semantic and keyword retrieval, while Exa MCP supplies external web search and page fetching. Ingestion runs automatically at startup, while the model decides which searches and reads to perform during conversation. The agent is named `local assistant`, and its SDK workflow is named `AI assistant workflow`. Optional Langfuse Cloud tracing visualizes runs; concise JSONL files retain local summaries.
 
 ## Technology stack
 
@@ -16,6 +16,9 @@ Versions below are the resolved versions in [uv.lock](../uv.lock), rather than a
 | uv | Development/package-management tool | Installs dependencies, runs the app, and reproduces the environment with `uv sync --locked`. |
 | OpenAI Agents SDK (`openai-agents`) | 0.24.0 | Supplies `Agent`, `Runner`, `@function_tool`, lifecycle hooks, run context, and `SQLiteSession`. It executes the bounded model/tool loop. |
 | OpenAI Python SDK (`openai`) | 3.42.0 | Supplies `AsyncOpenAI` clients for the local Responses, Chat Completions, and embeddings endpoints. The SDK name does not require using a hosted OpenAI model. |
+| Langfuse (`langfuse`) | 5.1.0 | Exports traces to Langfuse Cloud or a self-hosted endpoint, with credential masking and explicit turn input/output. |
+| OpenInference Agents instrumentation | 2.7.0 | Converts SDK workflow, agent, model, and tool spans into OpenTelemetry observations. |
+| OpenTelemetry SDK | 1.45.2 (transitive dependency) | Supplies the isolated tracer provider, span attribute limits, and export lifecycle. |
 | Local chat model | Default deployment name: `gemma4` | Interprets questions and history, selects tools, refines searches, and writes answers. Connected through `ModelCaller`, which prefers `OpenAIResponsesModel` and falls back to `OpenAIChatCompletionsModel` for unsupported Responses endpoints; the serving engine is configured outside this application. |
 | Local embedding model | Default deployment name: `embeddinggemma` | Converts article chunks and search queries into dense vectors. Query and document vectors must use the same configured model. |
 | Qdrant Python client (`qdrant-client`) | 1.20.0; embedded persistent mode | Stores dense/sparse vectors and source payloads locally; runs searches, RRF fusion, chunk reads, and counts. No Qdrant container or HTTP service runs by default. |
@@ -76,7 +79,7 @@ The application also provides these supporting capabilities:
 - **Conversation memory:** `SQLiteSession` loads and saves history across turns and restarts. The effective session key combines the selected conversation ID with the corpus fingerprint.
 - **Adaptive evidence gathering:** the model can rephrase/decompose searches and read surrounding passages after inspecting a result. It can also answer, ask for clarification, or acknowledge missing evidence.
 - **Bounded execution:** defaults allow eight model invocations, ten tool executions, and a 180-second deadline per terminal turn. A model invocation is not the same as a tool call.
-- **Inspectability:** local tools log their invocation and exact arguments once. Readable chunk references come from read results, while structured arguments retain the UUID. Hooks enforce context/tool limits, list each retrieved chunk once per user turn, record token usage per model response, and record a short summary. Model input/output payloads and duplicate retrieval events are omitted; the CLI records the final answer once.
+- **Inspectability:** optional Langfuse traces retain model inputs/outputs and tool arguments/results. JSONL retains high-level event summaries, counts, timing, token usage, and trace IDs. Verbose console diagnostics still show tool arguments and each unique retrieved passage once per user turn. Hooks enforce context/tool limits independently of tracing.
 - **Optional MCP connections:** `--mcp-config` attaches allowlisted external tools, including Exa web search/fetch through the supplied configuration. With no configuration, the agent has only its two local conversational tools. No unrestricted filesystem tool is supplied.
 
 ## High-level architecture
@@ -110,7 +113,7 @@ Ingestion is startup work, not a tool the model chooses during chat. Exa is opti
 
 ### 1. Start and prepare the index
 
-[cli.py](../agent_with_tools/cli.py) loads settings, configures logging, creates `KnowledgeStore`, and invokes the decorated ingestion tool through its SDK invocation interface. This invocation is deterministic application control: the model does not decide whether indexing happens. It does not imply that model outputs are deterministic.
+[cli.py](../agent_with_tools/cli.py) loads settings, configures logging, initializes optional observability, creates `KnowledgeStore`, and invokes the decorated ingestion tool through its SDK invocation interface. This invocation is deterministic application control: the model does not decide whether indexing happens. It does not imply that model outputs are deterministic.
 
 The ingestor reads the corpus and checks its fingerprint against the manifest and stored point count. An unchanged corpus skips re-embedding. Otherwise it builds a new complete snapshot. Default chunks are 1,000 characters with 200 characters of overlap, and embedding batches contain 16 initial chunks. These are character/batch settings, not token guarantees.
 
@@ -118,7 +121,7 @@ Embedding requests remove `encoding_format` through `extra_body={"encoding_forma
 
 ### 2. Prepare conversation state and tools
 
-After indexing, optional MCP connections are established and the SQLite session is created. The agent receives the two conversational function tools, `ModelCaller`, and any configured MCP tools. It tries Responses first and remembers a Chat Completions fallback for the rest of the process. Only missing/unsupported Responses endpoints trigger fallback; authentication, network, rate-limit, model-not-found, and unrelated request errors remain visible. Both APIs receive full SQLite-backed history, so fallback retries the model call without restarting the turn or repeating completed tools. `--ingest-only` exits before this chat setup.
+After indexing, optional MCP connections are established and the SQLite session is created. The agent, named `local assistant`, receives the two conversational function tools, `ModelCaller`, and any configured MCP tools. The terminal welcome uses the same agent name. It tries Responses first and remembers a Chat Completions fallback for the rest of the process. Only missing/unsupported Responses endpoints trigger fallback; authentication, network, rate-limit, model-not-found, and unrelated request errors remain visible. Both APIs receive full SQLite-backed history, so fallback retries the model call without restarting the turn or repeating completed tools. `--ingest-only` exits before this chat setup.
 
 [mcp_connections.py](../agent_with_tools/mcp_connections.py) manages server lifetimes with an async exit stack, caches tool lists, enables structured content, applies each server's tool allowlist, and sets a 60-second client-session timeout. Connection or tool-list failures abort startup. MCP tool schemas join the local schemas in the context-size estimate, and MCP calls share the ten-tool limit and overall turn deadline. The connector supports stdio and Streamable HTTP but has no remote OAuth/token-refresh or configurable HTTP authentication-header setup.
 
@@ -153,13 +156,38 @@ The default state layout is:
 | `.rag/index.json` | Published snapshot identity, fingerprint, article/chunk counts, and indexing configuration. |
 | `.rag/conversations.sqlite3` | Agents SDK conversation history, separate from the Qdrant database. |
 | `.rag/models/` | Cached FastEmbed BM25 resources. |
-| `.rag/logs/conversation-<safe-session-id>-<id-hash>.jsonl` | Combined ingestion, questions, tool selections, retrieved chunks, answers, summaries, and errors for one conversation ID. |
+| `.rag/logs/conversation-<safe-session-id>-<id-hash>.jsonl` | Concise lifecycle, token usage, tool/retrieval counts, timing, errors, and Langfuse trace IDs for one conversation ID. |
 
 `RAG_STATE_DIR` changes the state directory. Embedded Qdrant allows only one process to open a particular database directory at a time. Reusing the selected conversation ID appends to the same log file across restarts, even if a changed corpus creates a different effective SQLite session. `/reset` clears current conversation history but retains its log.
 
-Python logging adds levels, structured metadata, and exception tracebacks. Local tool functions emit one `tool_selected` event per invocation with exact arguments in `data`. For chunk reads, the readable message uses a filename and line range resolved from the read result, including references from earlier turns. Invalid or missing references preserve the supplied value. External MCP tools use the tool-start hook to record their invocation.
+Python logging writes concise JSONL events with levels, structured counts, timestamps, and bounded errors/traceback tails. Question and answer events retain character counts rather than their text. Tool selections retain names rather than arguments. Retrieval events retain returned/new counts rather than passage bodies. External tool result bodies are omitted. Per-response token usage and turn durations remain available. Verbose console diagnostics can still show full arguments and deduplicated passages; their presentation is independent of the file formatter.
 
-The result hook emits `context_chunks`, listing each unique local chunk once per user turn; repeated reads report how many were already listed. Results without a `chunks` field, including Exa content, are logged as `tool_result` events, with a string fallback for unparsed results. Chunk text and final answers appear in `message` without a duplicate copy in `data`. Each completed model response emits `token_usage` with SDK-reported `input_tokens`, `output_tokens`, and `total_tokens`. These diagnostics are written to JSONL and shown on stderr with `--verbose`. Model input/output payloads and duplicate retrieval events are omitted. The start hooks still enforce the context-size estimate and tool-execution limit. Configured API keys are redacted from application logs, and SDK tracing export to OpenAI is disabled.
+### Langfuse tracing and observation structure
+
+[observability.py](../agent_with_tools/observability.py) initializes Langfuse only after settings have loaded `.env`. `LANGFUSE_ENABLED=auto` activates tracing when both project keys are present; neither key disables it, while partial credentials fail configuration. `true` requires both keys and `false` disables tracing regardless of credentials. `LANGFUSE_BASE_URL` selects the Cloud region or a self-hosted deployment. No Langfuse server or Docker stack runs in this repository.
+
+Initialization disables SDK tracing and removes its default OpenAI export processors. When enabled, an isolated OpenTelemetry `TracerProvider` is shared with Langfuse and the OpenInference Agents instrumentor, which registers its processor exclusively; SDK tracing is then enabled. The model endpoint stays configured independently of the trace destination.
+
+Each `Observability.run_turn()` wraps `Runner.run()` in a `rag-turn` observation with explicit question input and final-answer output. `RunConfig` supplies `workflow_name="AI assistant workflow"`, the corpus-namespaced session key as `group_id`, and payload capture for enabled tracing. `propagate_attributes` attaches the same session ID and the `agentic-rag` tag to the observation tree. A local `langfuse_trace` event records the trace ID. Exceptions and cancellations mark the wrapper as ERROR before propagating to the CLI's existing history-rollback handling.
+
+| Observation | Origin | Payload interpretation |
+| --- | --- | --- |
+| `rag-turn` | Application context manager | User question and final answer. |
+| `AI assistant workflow` | SDK workflow/task spans exported by OpenInference | Grouping and timing; input/output may be undefined. |
+| `local assistant` | SDK agent execution | Agent identity and hierarchy; input/output may be undefined. |
+| `turn` | SDK model/tool-loop iteration | Iteration grouping; input/output may be undefined. |
+| `response` or `generation` | Responses or Chat Completions model adapter | Model request/response, model identity, and reported usage. |
+| Tool name | SDK function or MCP execution | Tool arguments and returned evidence/results. |
+
+These grouping nodes are exported SDK observations, not prebuilt Langfuse graph components. Undefined input/output is expected for nodes whose SDK span data carries no payload. Model and tool payloads belong to their own observations. Multiple model/tool iterations can appear within one user-turn trace. Renaming the workflow or agent affects new runs after restart; historical traces are not rewritten.
+
+OpenInference expands history, message fields, and tool schemas into individual attributes. OpenTelemetry's default budget of 128 attributes caused repeated "Attributes dict is full" warnings and eviction of older attributes. This application uses a finite default of **4096 attributes per span**. `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` overrides that budget; `OTEL_ATTRIBUTE_COUNT_LIMIT` is the fallback override. Very long histories or a smaller configured budget can still exhaust it. Regression coverage uses 180 history messages on both API paths and checks that no attributes are dropped and model input/output remains present.
+
+Export-stage masking redacts configured model, embedding, and Langfuse keys from all span attributes, including serialized third-party payloads. Conversation/article content is intentionally exported to the configured service. Reasoning text is available only when the model/server returns it and the integration preserves it; reasoning-token counts alone do not establish that reasoning text is present. Local-model costs may require custom pricing. Startup ingestion, embedding internals, and database operations are outside this Agents instrumentation.
+
+Export is asynchronous. CLI shutdown uninstalls instrumentation, removes trace processors, and flushes pending data through client/provider shutdown; a caught Langfuse shutdown failure produces a local warning. Delivery failures can lose observations without failing the conversation. A live Cloud greeting has been fetched and checked for model input/output, model name, usage, and reasoning-token counts. Local in-memory audits additionally cover tool payloads, session grouping, masking, and failure/cancellation marking. Live retrieval and failure traces remain useful checks for each deployment.
+
+For a future self-hosted deployment, point `LANGFUSE_BASE_URL` to that service and replace the keys with credentials from its project. The instrumentation does not change. See the [README's Langfuse setup](../README.md#langfuse-cloud-observability) for configuration.
 
 ### Current runtime settings
 

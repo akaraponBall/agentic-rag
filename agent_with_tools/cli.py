@@ -3,6 +3,7 @@ import asyncio
 import getpass
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from time import perf_counter
@@ -11,11 +12,8 @@ from typing import Any
 from agents import (
     Agent,
     ModelSettings,
-    RunConfig,
     RunHooks,
-    Runner,
     SQLiteSession,
-    set_tracing_disabled,
 )
 from agents.exceptions import ModelBehaviorError
 from agents.tool_context import ToolContext
@@ -26,6 +24,7 @@ from .config import Settings
 from .logging_config import close_logging, configure_logging
 from .mcp_connections import connect_mcp_servers
 from .model import ModelCaller
+from .observability import Observability
 from .prompts import INSTRUCTIONS
 from .store import KnowledgeStore
 from .terminal import HELP, Terminal
@@ -241,11 +240,15 @@ async def terminal_input():
 
 async def run(args):
     settings = Settings.load()
-    set_tracing_disabled(True)
     logger, log_path = configure_logging(
         settings.state,
         args.session_id,
-        (settings.api_key, settings.embedding_key),
+        (
+            settings.api_key,
+            settings.embedding_key,
+            os.getenv("LANGFUSE_PUBLIC_KEY"),
+            os.getenv("LANGFUSE_SECRET_KEY"),
+        ),
         verbose=args.verbose,
     )
     logger.info(
@@ -256,7 +259,9 @@ async def run(args):
     terminal = Terminal(log_path.with_suffix(".history"))
     terminal.activity_visible = not getattr(args, "hide_activity", False)
     terminal.welcome(settings.model, log_path)
+    observability = None
     try:
+        observability = Observability(logger, settings)
         store = KnowledgeStore(settings, logger)
         try:
             # Invoke the decorated administration tool ourselves, before the agent
@@ -308,7 +313,7 @@ async def run(args):
                         max_retries=1,
                     ) as client:
                         agent = Agent[KnowledgeStore](
-                            name="Article researcher",
+                            name="local assistant",
                             instructions=INSTRUCTIONS,
                             model=ModelCaller(
                                 model=settings.model,
@@ -375,14 +380,14 @@ async def run(args):
                             try:
                                 with terminal.turn_activity():
                                     async with turn_timeout:
-                                        result = await Runner.run(
+                                        result = await observability.run_turn(
                                             agent,
                                             question,
                                             context=store,
                                             session=session,
                                             hooks=diagnostics,
                                             max_turns=settings.max_turns,
-                                            run_config=RunConfig(tracing_disabled=True),
+                                            session_id=session_key,
                                         )
                                 duration = perf_counter() - submitted_at
                                 status = "completed"
@@ -436,6 +441,8 @@ async def run(args):
         logger.exception("Application failed.", extra={"event": "application_error"})
         raise
     finally:
+        if observability is not None:
+            await observability.close()
         logger.info("Session closed.", extra={"event": "session_closed"})
         close_logging(logger)
 

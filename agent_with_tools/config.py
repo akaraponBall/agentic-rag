@@ -27,6 +27,7 @@ class Settings:
     timeout: float = 180
     bm25_language: str = "english"
     reasoning_effort: ReasoningEffort = None
+    search_embedding_timeout: float = 10
 
     @classmethod
     def load(cls):
@@ -75,6 +76,9 @@ class Settings:
             timeout=float(os.getenv("TURN_TIMEOUT", "180")),
             bm25_language=os.getenv("RAG_BM25_LANGUAGE", "english"),
             reasoning_effort=reasoning_effort,
+            search_embedding_timeout=float(
+                os.getenv("RAG_SEARCH_EMBEDDING_TIMEOUT", "10")
+            ),
         )
         if not 0 <= settings.overlap_chars < settings.chunk_chars:
             raise ValueError("Require 0 <= RAG_OVERLAP_CHARS < RAG_CHUNK_CHARS.")
@@ -85,6 +89,7 @@ class Settings:
                 settings.output_tokens,
                 settings.max_turns,
                 settings.timeout,
+                settings.search_embedding_timeout,
             )
             <= 0
         ):

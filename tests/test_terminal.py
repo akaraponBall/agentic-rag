@@ -19,7 +19,7 @@ from agent_with_tools.terminal import Terminal
 
 
 class OutputTests(unittest.TestCase):
-    def test_conversation_and_developer_streams_preserve_plain_logs(self):
+    def test_conversation_and_developer_streams_with_concise_logs(self):
         for verbose in (False, True):
             with self.subTest(verbose=verbose), tempfile.TemporaryDirectory() as tmp:
                 out, err = io.StringIO(), io.StringIO()
@@ -55,10 +55,10 @@ class OutputTests(unittest.TestCase):
                 self.assertNotIn("private-key", combined)
                 self.assertNotIn("\x1b", combined)
                 records = [json.loads(line) for line in path.read_text().splitlines()]
-                self.assertIn("full evidence", records[1]["message"])
+                self.assertNotIn("full evidence", records[1]["message"])
                 self.assertEqual(
                     records[2]["message"],
-                    "**Answer**\n\n```python\nprint('hello')\n```",
+                    "Answer generated.",
                 )
 
     def test_no_color_terminal(self):

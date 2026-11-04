@@ -65,7 +65,7 @@ class Terminal:
             )
 
     def welcome(self, model, log_path):
-        self.output.print(Text(f"Article researcher · {model}", style="bold"))
+        self.output.print(Text(f"local assistant · {model}", style="bold"))
         self.output.print(Text(HELP, style="dim"))
         self.output.print(
             Text(

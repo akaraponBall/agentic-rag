@@ -68,9 +68,12 @@ async def search_articles(
     results do not answer the question. Use read_article_chunk only when a hit
     needs surrounding context; search results already contain the chunk text.
 
-    Returns JSON with status (ok or empty), query, retrieval method, and chunks.
+    Returns JSON with status (ok, empty, or degraded), query, retrieval method, and chunks.
+    Degraded results use local BM25 only because query embedding is unavailable;
+    disclose that limitation. Rephrasing cannot repair an embedding outage. Empty
+    degraded results do not establish absence, especially for cross-language queries.
     Each chunk includes text, source filename, line_start, line_end, chunk_id,
-    chunk_index, character offsets, and rrf_score. Cite supporting text as
+    chunk_index, character offsets, and rrf_score (bm25_score when degraded). Cite supporting text as
     [source filename, lines X-Y]; pass chunk_id to read_article_chunk.
     RRF scores rank relevance, not factual confidence. Results are a selected
     subset, not an exhaustive inventory. Empty results do not prove absence.

@@ -9,7 +9,7 @@ import uuid
 from contextlib import suppress
 
 from fastembed import SparseTextEmbedding
-from openai import APIStatusError, AsyncOpenAI, omit
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI, omit
 from qdrant_client import QdrantClient, models
 
 from .config import Settings
@@ -53,6 +53,14 @@ class KnowledgeStore:
             timeout=60,
             max_retries=1,
         )
+        # Query latency must not inherit ingestion's longer timeout and retry budget.
+        self.query_dense = (
+            self.dense.with_options(
+                timeout=settings.search_embedding_timeout, max_retries=0
+            )
+            if dense_client is None
+            else dense_client
+        )
         self.sparse = sparse_model
         self.manifest_path = settings.state / "index.json"
         self.manifest = None
@@ -80,8 +88,9 @@ class KnowledgeStore:
             )
         return self.sparse
 
-    async def embeddings(self, texts):
-        response = await self.dense.embeddings.create(
+    async def embeddings(self, texts, *, query=False):
+        client = self.query_dense if query else self.dense
+        response = await client.embeddings.create(
             model=self.settings.embedding_model,
             input=texts,
             # The SDK injects "base64" when encoding_format is unspecified.
@@ -356,31 +365,67 @@ class KnowledgeStore:
                 "Require a nonempty query <= 4000 characters and limit 1..8"
             )
         collection = self.active()
-        dense = (await self.embeddings([query]))[0]
+        warning = None
+        try:
+            dense = (await self.embeddings([query], query=True))[0]
+        except APIConnectionError as error:
+            dense = None
+            warning = (
+                f"Query embedding failed ({type(error).__name__}); using local BM25 "
+                "keyword search only. Semantic and cross-language matching are unavailable. "
+                "Rephrasing the query will not repair the embedding service."
+            )
+            self.logger.warning(
+                warning,
+                extra={
+                    "event": "search_degraded",
+                    "console": True,
+                    "data": {
+                        "stage": "query_embedding",
+                        "error_type": type(error).__name__,
+                    },
+                },
+            )
         encoder = await asyncio.to_thread(self.sparse_encoder)
         sparse = await asyncio.to_thread(lambda: next(iter(encoder.query_embed(query))))
-        hits = self.qdrant.query_points(
-            collection,
-            prefetch=[
-                models.Prefetch(query=dense, using="dense", limit=40),
-                models.Prefetch(
-                    query=models.SparseVector(
-                        indices=sparse.indices.tolist(), values=sparse.values.tolist()
+        sparse_query = models.SparseVector(
+            indices=sparse.indices.tolist(), values=sparse.values.tolist()
+        )
+        if dense is None:
+            hits = self.qdrant.query_points(
+                collection,
+                query=sparse_query,
+                using="bm25",
+                limit=limit,
+                score_threshold=0.000001,
+                with_payload=True,
+            ).points
+        else:
+            hits = self.qdrant.query_points(
+                collection,
+                prefetch=[
+                    models.Prefetch(query=dense, using="dense", limit=40),
+                    models.Prefetch(
+                        query=sparse_query,
+                        using="bm25",
+                        limit=40,
                     ),
-                    using="bm25",
-                    limit=40,
-                ),
-            ],
-            query=models.FusionQuery(fusion=models.Fusion.RRF),
-            limit=limit,
-            with_payload=True,
-        ).points
+                ],
+                query=models.FusionQuery(fusion=models.Fusion.RRF),
+                limit=limit,
+                with_payload=True,
+            ).points
         result = {
-            "status": "ok" if hits else "empty",
+            "status": "degraded" if warning else ("ok" if hits else "empty"),
             "query": query,
-            "retrieval": "dense + BM25, Qdrant RRF",
-            "chunks": [self.result(p) | {"rrf_score": p.score} for p in hits],
+            "retrieval": "BM25 only" if warning else "dense + BM25, Qdrant RRF",
+            "chunks": [
+                self.result(p) | {("bm25_score" if warning else "rrf_score"): p.score}
+                for p in hits
+            ],
         }
+        if warning:
+            result["warning"] = warning
         return result
 
     def read_chunk(self, chunk_id: str, neighbors: int = 1):

@@ -19,17 +19,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import patch
 
 import httpx
 from agents import SQLiteSession
+from agents.tool_context import ToolContext
 from fastembed import SparseTextEmbedding
-from openai import BadRequestError
+from openai import APITimeoutError, AuthenticationError, BadRequestError
 
 from agent_with_tools.cli import tool_payload
 from agent_with_tools.config import ROOT, Settings
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.mcp_connections import connect_mcp_servers
 from agent_with_tools.store import KnowledgeStore, chunk_text
+from agent_with_tools.tools import read_article_chunk, search_articles
 
 CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 
@@ -137,6 +140,71 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         saved = json.loads(self.store.manifest_path.read_text())
         self.assertEqual(saved["collection"], first["collection"])
         self.assertEqual(len(self.store.qdrant.get_collections().collections), 1)
+
+    async def test_search_timeout_falls_back_and_read_tool_needs_no_embeddings(self):
+        await self.store.ingest()
+        request = httpx.Request("POST", "http://fixture/embeddings")
+        args = {"query": "ZXQ9917", "limit": 2}
+        context = ToolContext(
+            context=self.store,
+            tool_name="search_articles",
+            tool_call_id="search",
+            tool_arguments=json.dumps(args),
+        )
+        with patch.object(
+            self.dense, "create", side_effect=APITimeoutError(request=request)
+        ) as embed:
+            result = json.loads(
+                await search_articles.on_invoke_tool(context, json.dumps(args))
+            )
+            self.assertEqual(result["status"], "degraded")
+            self.assertEqual(result["retrieval"], "BM25 only")
+            self.assertEqual(result["chunks"][0]["source"], "alpha.md")
+            self.assertIn("bm25_score", result["chunks"][0])
+            self.assertNotIn("rrf_score", result["chunks"][0])
+            self.assertIn("Semantic", result["warning"])
+            self.assertEqual(embed.call_count, 1)
+            args = {"chunk_id": result["chunks"][0]["chunk_id"], "neighbors": 1}
+            context = ToolContext(
+                context=self.store,
+                tool_name="read_article_chunk",
+                tool_call_id="read",
+                tool_arguments=json.dumps(args),
+            )
+            read = json.loads(
+                await read_article_chunk.on_invoke_tool(context, json.dumps(args))
+            )
+            self.assertEqual(read["status"], "ok")
+            self.assertIn("ZXQ9917", read["chunks"][0]["text"])
+            self.assertEqual(embed.call_count, 1)  # Chunk reads never embed.
+            empty = await self.store.search("absentrareterm")
+            self.assertEqual(empty["status"], "degraded")
+            self.assertEqual(empty["chunks"], [])
+        # A transient outage does not disable semantic search for subsequent calls.
+        self.assertEqual(
+            (await self.store.search("ZXQ9917"))["retrieval"],
+            "dense + BM25, Qdrant RRF",
+        )
+
+    async def test_search_does_not_hide_authentication_or_index_errors(self):
+        await self.store.ingest()
+        error = AuthenticationError(
+            "bad credentials",
+            body={},
+            response=httpx.Response(
+                401, request=httpx.Request("POST", "http://fixture/embeddings")
+            ),
+        )
+        with (
+            patch.object(self.dense, "create", side_effect=error),
+            self.assertRaises(AuthenticationError),
+        ):
+            await self.store.search("ZXQ9917")
+        with (
+            patch.object(self.dense, "create", side_effect=ValueError("bad vector")),
+            self.assertRaisesRegex(ValueError, "bad vector"),
+        ):
+            await self.store.search("ZXQ9917")
 
     async def test_reopen_and_configuration_change(self):
         first = await self.store.ingest()
