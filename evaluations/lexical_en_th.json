@@ -1,0 +1,490 @@
+{
+  "description": "Synthetic author-labeled lexical benchmark; not reviewed production ground truth. Cross-language and absent cases are limitations, not relevance thresholds.",
+  "documents": [
+    {
+      "id": "leave_a",
+      "text": "บริษัทอรุณกำหนดให้พนักงานลาพักร้อนได้ปีละสิบวัน ต้องขออนุมัติจากหัวหน้างาน"
+    },
+    {
+      "id": "leave_b",
+      "text": "บริษัทบัวกำหนดให้พนักงานลาพักร้อนได้ปีละสิบห้าวัน ต้องแจ้งฝ่ายบุคคลล่วงหน้า"
+    },
+    {
+      "id": "sick",
+      "text": "การลาป่วยติดต่อกันสามวันต้องมีใบรับรองแพทย์ประกอบการลา"
+    },
+    {
+      "id": "maternity",
+      "text": "พนักงานมีสิทธิลาคลอดบุตรตามระเบียบสวัสดิการของบริษัท"
+    },
+    {
+      "id": "overtime",
+      "text": "การทำงานล่วงเวลาต้องได้รับอนุมัติ ค่าล่วงเวลาจ่ายพร้อมเงินเดือน"
+    },
+    {
+      "id": "expenses",
+      "text": "การเบิกค่าเดินทางต้องแนบใบเสร็จรับเงินและส่งเอกสารภายในสิ้นเดือน"
+    },
+    {
+      "id": "probation",
+      "text": "พนักงานทดลองงานได้รับการประเมินผลก่อนบรรจุเป็นพนักงานประจำ"
+    },
+    {
+      "id": "privacy",
+      "text": "ห้ามเปิดเผยข้อมูลส่วนบุคคลของลูกค้าแก่บุคคลภายนอกโดยไม่ได้รับอนุญาต"
+    },
+    {
+      "id": "safety",
+      "text": "เมื่อเกิดเพลิงไหม้ให้ใช้บันไดหนีไฟ ห้ามใช้ลิฟต์ในการอพยพ"
+    },
+    {
+      "id": "password",
+      "text": "การเปลี่ยนรหัสผ่าน VPN ต้องยืนยันตัวตนด้วย MFA ก่อนเข้าใช้งาน"
+    },
+    {
+      "id": "qdrant",
+      "text": "การสำรองข้อมูล Qdrant ต้องสร้าง snapshot และเก็บไว้ในพื้นที่สำรอง"
+    },
+    {
+      "id": "project_a",
+      "text": "โครงการ Project-A ใช้ฐานข้อมูล PostgreSQL สำหรับจัดเก็บรายการสั่งซื้อ"
+    },
+    {
+      "id": "project_b",
+      "text": "โครงการ Project-B ใช้ฐานข้อมูล MongoDB สำหรับจัดเก็บเอกสารสินค้า"
+    },
+    {
+      "id": "error",
+      "text": "ข้อผิดพลาด ERR-401 เกิดจาก API_KEY ไม่ถูกต้อง ให้ตรวจสอบข้อมูลรับรอง"
+    },
+    {
+      "id": "error2",
+      "text": "ข้อผิดพลาด ERR-403 เกิดจากสิทธิการเข้าถึงไม่เพียงพอ ติดต่อผู้ดูแลระบบ"
+    },
+    {
+      "id": "version",
+      "text": "คู่มือ v2.1 กำหนดให้ใช้พอร์ต 8443 สำหรับการเชื่อมต่อ TLS"
+    },
+    {
+      "id": "english_leave",
+      "text": "Employees request annual leave through the personnel portal. Managers approve requests."
+    },
+    {
+      "id": "english_backup",
+      "text": "Database backups run nightly. Restore the latest backup after storage failure."
+    },
+    {
+      "id": "english_monitor",
+      "text": "Monitoring services collect metrics and alert operators about connection failures."
+    },
+    {
+      "id": "english_invoice",
+      "text": "Invoices require purchase order numbers. Submit invoices to accounting."
+    },
+    {
+      "id": "english_network",
+      "text": "Network routers forward packets between subnets. Routing tables select paths."
+    },
+    {
+      "id": "english_search",
+      "text": "Searching indexed documents retrieves relevant passages. Search results include citations."
+    },
+    {
+      "id": "negation",
+      "text": "พนักงานที่ยังไม่ผ่านการอบรมไม่สามารถเข้าพื้นที่ควบคุมได้"
+    },
+    {
+      "id": "thai_num",
+      "text": "เงินช่วยเหลือค่าอาหารวันละ ๕๐ บาท จ่ายให้พนักงานประจำ"
+    },
+    {
+      "id": "table",
+      "text": "รายการ | จำนวนวัน\nลากิจ | สามวัน\nลาบวช | สิบห้าวัน"
+    },
+    {
+      "id": "long",
+      "text": "คู่มือการจัดการทรัพยากรบุคคลและสวัสดิการพนักงานกำหนดขั้นตอนการยื่นคำร้องขอหนังสือรับรองการทำงานผ่านฝ่ายบุคคลโดยต้องแจ้งวัตถุประสงค์ให้ชัดเจน"
+    },
+    {
+      "id": "en_negation",
+      "text": "Contractors must not access payroll records. Only payroll administrators have access."
+    },
+    {
+      "id": "punct",
+      "text": "ระบบใช้ Python/3.12 และแพ็กเกจ bge-m3 สำหรับงานประมวลผล"
+    },
+    {
+      "id": "tone",
+      "text": "การซื้ออุปกรณ์สำนักงานต้องผ่านการตรวจสอบงบประมาณก่อนสั่งซื้อ"
+    },
+    {
+      "id": "accent",
+      "text": "คู่มือ Café กำหนดมาตรฐานการชงกาแฟและการทำความสะอาดเครื่อง"
+    }
+  ],
+  "queries": [
+    {
+      "id": "leave_a",
+      "group": "thai",
+      "split": "tuning",
+      "query": "บริษัทอรุณลาพักร้อนได้กี่วัน",
+      "relevant": [
+        "leave_a"
+      ]
+    },
+    {
+      "id": "leave_b",
+      "group": "thai",
+      "split": "held_out",
+      "query": "บริษัทบัวลาพักร้อนได้กี่วัน",
+      "relevant": [
+        "leave_b"
+      ]
+    },
+    {
+      "id": "sick",
+      "group": "thai",
+      "split": "held_out",
+      "query": "ลาป่วยต้องใช้ใบรับรองแพทย์เมื่อใด",
+      "relevant": [
+        "sick"
+      ]
+    },
+    {
+      "id": "maternity",
+      "group": "thai",
+      "split": "tuning",
+      "query": "สิทธิลาคลอดบุตรของพนักงาน",
+      "relevant": [
+        "maternity"
+      ]
+    },
+    {
+      "id": "overtime",
+      "group": "thai",
+      "split": "held_out",
+      "query": "ขออนุมัติทำงานล่วงเวลาอย่างไร",
+      "relevant": [
+        "overtime"
+      ]
+    },
+    {
+      "id": "expenses",
+      "group": "thai",
+      "split": "held_out",
+      "query": "เบิกค่าเดินทางต้องแนบเอกสารอะไร",
+      "relevant": [
+        "expenses"
+      ]
+    },
+    {
+      "id": "probation",
+      "group": "thai",
+      "split": "tuning",
+      "query": "ประเมินผลพนักงานทดลองงานเมื่อใด",
+      "relevant": [
+        "probation"
+      ]
+    },
+    {
+      "id": "privacy",
+      "group": "thai",
+      "split": "held_out",
+      "query": "ข้อห้ามเปิดเผยข้อมูลส่วนบุคคลของลูกค้า",
+      "relevant": [
+        "privacy"
+      ]
+    },
+    {
+      "id": "safety",
+      "group": "thai",
+      "split": "held_out",
+      "query": "เกิดเพลิงไหม้ใช้ลิฟต์ได้หรือไม่",
+      "relevant": [
+        "safety"
+      ]
+    },
+    {
+      "id": "password",
+      "group": "mixed",
+      "split": "tuning",
+      "query": "เปลี่ยนรหัสผ่าน VPN ต้องใช้ MFA หรือไม่",
+      "relevant": [
+        "password"
+      ]
+    },
+    {
+      "id": "qdrant",
+      "group": "mixed",
+      "split": "held_out",
+      "query": "สำรองข้อมูล Qdrant ด้วย snapshot อย่างไร",
+      "relevant": [
+        "qdrant"
+      ]
+    },
+    {
+      "id": "project_a",
+      "group": "mixed",
+      "split": "held_out",
+      "query": "Project-A ใช้ฐานข้อมูลอะไร",
+      "relevant": [
+        "project_a"
+      ]
+    },
+    {
+      "id": "project_b",
+      "group": "mixed",
+      "split": "tuning",
+      "query": "Project-B ใช้ฐานข้อมูลอะไร",
+      "relevant": [
+        "project_b"
+      ]
+    },
+    {
+      "id": "error",
+      "group": "identifiers",
+      "split": "held_out",
+      "query": "แก้ไข ERR-401 API_KEY อย่างไร",
+      "relevant": [
+        "error"
+      ]
+    },
+    {
+      "id": "error2",
+      "group": "identifiers",
+      "split": "held_out",
+      "query": "ERR-403 เกิดจากอะไร",
+      "relevant": [
+        "error2"
+      ]
+    },
+    {
+      "id": "version",
+      "group": "identifiers",
+      "split": "tuning",
+      "query": "v2.1 TLS ใช้พอร์ตอะไร",
+      "relevant": [
+        "version"
+      ]
+    },
+    {
+      "id": "english_leave",
+      "group": "english",
+      "split": "held_out",
+      "query": "annual leave approval requests",
+      "relevant": [
+        "english_leave"
+      ]
+    },
+    {
+      "id": "english_backup",
+      "group": "english",
+      "split": "held_out",
+      "query": "restoring database backups",
+      "relevant": [
+        "english_backup"
+      ]
+    },
+    {
+      "id": "english_monitor",
+      "group": "english",
+      "split": "tuning",
+      "query": "monitored connection failures",
+      "relevant": [
+        "english_monitor"
+      ]
+    },
+    {
+      "id": "english_invoice",
+      "group": "english",
+      "split": "held_out",
+      "query": "invoice purchase order number",
+      "relevant": [
+        "english_invoice"
+      ]
+    },
+    {
+      "id": "english_network",
+      "group": "english",
+      "split": "held_out",
+      "query": "routing packets between subnets",
+      "relevant": [
+        "english_network"
+      ]
+    },
+    {
+      "id": "english_search",
+      "group": "english",
+      "split": "tuning",
+      "query": "searched documents relevant passages",
+      "relevant": [
+        "english_search"
+      ]
+    },
+    {
+      "id": "negation",
+      "group": "thai",
+      "split": "held_out",
+      "query": "ยังไม่ผ่านการอบรมเข้าพื้นที่ควบคุมได้หรือไม่",
+      "relevant": [
+        "negation"
+      ]
+    },
+    {
+      "id": "thai_num",
+      "group": "thai",
+      "split": "held_out",
+      "query": "ค่าอาหาร ๕๐ บาทจ่ายให้ใคร",
+      "relevant": [
+        "thai_num"
+      ]
+    },
+    {
+      "id": "table",
+      "group": "thai",
+      "split": "tuning",
+      "query": "ลาบวชได้กี่วัน",
+      "relevant": [
+        "table"
+      ]
+    },
+    {
+      "id": "long",
+      "group": "thai",
+      "split": "held_out",
+      "query": "ขอหนังสือรับรองการทำงานผ่านใคร",
+      "relevant": [
+        "long"
+      ]
+    },
+    {
+      "id": "en_negation",
+      "group": "english",
+      "split": "held_out",
+      "query": "contractors must not access payroll",
+      "relevant": [
+        "en_negation"
+      ]
+    },
+    {
+      "id": "punct",
+      "group": "mixed",
+      "split": "tuning",
+      "query": "bge-m3 Python/3.12",
+      "relevant": [
+        "punct"
+      ]
+    },
+    {
+      "id": "tone",
+      "group": "thai",
+      "split": "held_out",
+      "query": "ซื้ออุปกรณ์สำนักงานต้องตรวจสอบอะไร",
+      "relevant": [
+        "tone"
+      ]
+    },
+    {
+      "id": "accent",
+      "group": "mixed",
+      "split": "held_out",
+      "query": "คู่มือ Café ทำความสะอาดเครื่อง",
+      "relevant": [
+        "accent"
+      ]
+    },
+    {
+      "id": "leave_a_variant",
+      "group": "thai",
+      "split": "held_out",
+      "query": "บริษัทอรุณ ลาพักร้อน",
+      "relevant": [
+        "leave_a"
+      ]
+    },
+    {
+      "id": "qdrant_variant",
+      "group": "mixed",
+      "split": "held_out",
+      "query": "QDRANT snapshot",
+      "relevant": [
+        "qdrant"
+      ]
+    },
+    {
+      "id": "tone_variant",
+      "group": "thai",
+      "split": "held_out",
+      "query": "สั่งซื้อ อุปกรณ์สำนักงาน",
+      "relevant": [
+        "tone"
+      ]
+    },
+    {
+      "id": "long_variant",
+      "group": "thai",
+      "split": "held_out",
+      "query": "หนังสือรับรองการทำงาน",
+      "relevant": [
+        "long"
+      ]
+    },
+    {
+      "id": "english_monitor_variant",
+      "group": "english",
+      "split": "held_out",
+      "query": "monitoring metrics alerts",
+      "relevant": [
+        "english_monitor"
+      ]
+    },
+    {
+      "id": "project_a_variant",
+      "group": "mixed",
+      "split": "held_out",
+      "query": "Project-A PostgreSQL",
+      "relevant": [
+        "project_a"
+      ]
+    },
+    {
+      "id": "absent_entity",
+      "group": "absent",
+      "split": "held_out",
+      "query": "แนวทางพนักงานบริษัทจันทรา",
+      "relevant": []
+    },
+    {
+      "id": "absent_topic",
+      "group": "absent",
+      "split": "held_out",
+      "query": "การเลี้ยงไดโนเสาร์",
+      "relevant": []
+    },
+    {
+      "id": "absent_english",
+      "group": "absent",
+      "split": "held_out",
+      "query": "quantum teleportation reactor",
+      "relevant": []
+    },
+    {
+      "id": "cross_th",
+      "group": "cross_language",
+      "split": "held_out",
+      "query": "When is a medical certificate required for sick leave?",
+      "relevant": [
+        "sick"
+      ]
+    },
+    {
+      "id": "cross_en",
+      "group": "cross_language",
+      "split": "held_out",
+      "query": "การส่งต่อแพ็กเก็ตระหว่างเครือข่าย",
+      "relevant": [
+        "english_network"
+      ]
+    }
+  ]
+}

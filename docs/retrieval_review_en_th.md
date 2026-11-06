@@ -118,7 +118,7 @@ Mixed passages such as `การตั้งค่า Qdrant สำหรับ
 
 ## 5. Proposed English–Thai processing design
 
-**Everything in this section is proposed work.** Preserve hybrid retrieval while improving the lexical path, observability, and evidence checks.
+**Historical proposal:** the bilingual lexical pipeline and index versioning are now implemented; see [evaluation results](lexical_evaluation.md). The remaining items below remain proposals. Preserve hybrid retrieval while improving the lexical path, observability, and evidence checks.
 
 ```mermaid
 flowchart TD
@@ -222,3 +222,74 @@ No numerical accuracy target or universal score cutoff is proposed without label
 | [README](../README.md) and [implementation details](implementation_details.md) | Setup, runtime behavior, storage layout and broader architecture. |
 
 The external documentation linked above explains library concepts and proposed tools. Current application behavior is grounded in the repository and installed dependency versions, rather than assuming that every feature in newer upstream documentation is available here.
+
+## 8. Implemented English–Thai BM25 pipeline
+
+Implemented: 6 November 2026. This section describes the bilingual lexical implementation following the historical review and proposal above. The main change is how text becomes BM25 terms. The BM25 scoring formula, Qdrant IDF weighting, chunking, candidate counts, and reciprocal rank fusion remain unchanged.
+
+The team's configured embedding model is `bge-m3`; `embeddinggemma` mentioned earlier is the repository fallback default, not the team's active configuration. Original natural text still goes directly to the configured embedding model. Thai segmentation applies only to the lexical branch.
+
+### Pipeline and data flow
+
+```mermaid
+flowchart TD
+    A["Original document passage or search query"]
+
+    A --> B["Dense branch: unchanged"]
+    B --> C["bge-m3 embeds original text"]
+    C --> D["Dense vectors"]
+
+    A --> E["New lexical branch"]
+    E --> F["NFC Unicode normalization and lowercasing"]
+    F --> G["Identify Thai spans, English terms, numbers and identifiers"]
+
+    G --> H["Thai: newmm word segmentation; preserve vowels, tone marks and negation"]
+    G --> I["English: stemming and stopword filtering; retain no, not, nor, never"]
+    G --> J["Identifiers and numbers: preserve terms such as Project-A, ERR-401 and API_KEY"]
+
+    H --> K["Shared tokens and stable term IDs"]
+    I --> K
+    J --> K
+
+    K --> L["Documents: BM25 term-frequency weights; queries: unit term weights"]
+    L --> M["Sparse vectors"]
+
+    D --> N["Qdrant dense candidate search"]
+    M --> O["Qdrant BM25 candidate search with corpus IDF weighting"]
+
+    N --> P["Existing reciprocal rank fusion"]
+    O --> P
+    P --> Q["Retrieved original passages and citations"]
+```
+
+The diagram combines ingestion and query processing to show their shared policy: document vectors are stored during ingestion, while query vectors are generated during search. Normal hybrid search uses both branches; an embedding connection failure or timeout can still invoke the existing BM25-only fallback.
+
+Documents and queries use the same lexical normalization, segmentation, custom dictionary, and term-ID mapping. A controlled adapter consumes the tokens directly rather than passing segmented Thai through the previous regex preprocessing again. Original passage text and source offsets remain untouched for dense embeddings, display, and citations.
+
+### Differences from the previous BM25 path
+
+| Area | Previous: FastEmbed defaults | New: bilingual adapter |
+| --- | --- | --- |
+| Thai segmentation | No Thai word segmentation. | PyThaiNLP `newmm` segments Thai spans. |
+| Thai characters | Regex preprocessing could split combining marks from letters. | Preserves Thai vowels and tone marks. |
+| English processing | English stemming and bundled stopword filtering. | Retains English stemming and filtering, except `no`, `not`, `nor`, and `never` are retained. |
+| Thai stopwords | No Thai-specific policy. | Thai stopwords are retained, including negation and conditions. |
+| Identifiers | Punctuation could split terms such as `Project-A` and `ERR-401`. | Keeps supported ASCII identifiers intact and lowercases them consistently; identifiers with digits or punctuation are not stemmed. |
+| Token length | Default 40-character cutoff. | No token-length cutoff. |
+| Domain vocabulary | No application-level Thai dictionary. | Optional custom Thai terms extend the bundled dictionary. |
+| Sparse encoding | FastEmbed's default preprocessing and encoding. | Explicit tokens feed controlled BM25 encoding with shared stable term IDs. |
+| Index identity | Corpus contents and selected indexing settings. | Also tracks lexical mode, policy version, Unicode/library versions, and custom dictionary contents. |
+| BM25 parameters | `k=1.2`, `b=0.75`, fixed `avg_len=256`. | Same parameters; average length is still not calculated from the corpus. |
+| Dense retrieval and fusion | Configured embeddings plus Qdrant RRF. | Unchanged. |
+
+For example, the passage `พนักงานทดลองงานได้รับการประเมินผลก่อนบรรจุเป็นพนักงานประจำ` now undergoes Thai word segmentation before lexical encoding. This gives a query about `ประเมินผลพนักงานทดลองงาน` more useful shared terms. In the synthetic benchmark, the expected probation-policy passage changed from absent in the lexical results to rank 1.
+
+### Configuration, migration, and measured results
+
+`RAG_BM25_MODE=bilingual` is now the default; `RAG_BM25_MODE=legacy` selects the previous FastEmbed path. In bilingual mode, keep `RAG_BM25_LANGUAGE=english` for the English analyzer. `RAG_THAI_DICTIONARY` optionally points to a UTF-8 file containing one additional Thai term per line.
+
+Changing the lexical representation triggers an index rebuild at startup. The existing build-verify-publish mechanism preserves the published snapshot on failure. If lexical settings or dictionary contents change during a process, search requires a rebuild before using the new query representation against the index.
+
+The synthetic evaluation contains 30 passages and 41 queries. Across 36 answerable lexical cases, top-1 retrieval improved from 33/36 to 36/36. Thai top-1 retrieval improved from 14/17 to 17/17, with no measured regression in the English, mixed-language, or identifier groups. These results measure lexical passage retrieval, not production answer accuracy. See the [full evaluation and limitations](lexical_evaluation.md), [dataset](../evaluations/lexical_en_th.json), and [raw results](../evaluations/lexical_results.json).
+
+The new pipeline improves term matching. It does not add translation, synonym resolution, reranking, an entity filter, or evidence-sufficiency validation. In particular, an absent-company query can still retrieve another company's related guidelines. The agent must separately assess whether the retrieved evidence supports the requested company and claim.

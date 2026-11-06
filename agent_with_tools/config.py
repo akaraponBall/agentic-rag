@@ -28,6 +28,8 @@ class Settings:
     bm25_language: str = "english"
     reasoning_effort: ReasoningEffort = None
     search_embedding_timeout: float = 10
+    bm25_mode: str = "bilingual"
+    thai_dictionary: Path | None = None
 
     @classmethod
     def load(cls):
@@ -75,11 +77,22 @@ class Settings:
             max_turns=int(os.getenv("TOOL_RETRIES_PER_TURN", "8")),
             timeout=float(os.getenv("TURN_TIMEOUT", "180")),
             bm25_language=os.getenv("RAG_BM25_LANGUAGE", "english"),
+            bm25_mode=os.getenv("RAG_BM25_MODE", "bilingual"),
+            thai_dictionary=(
+                Path(os.environ["RAG_THAI_DICTIONARY"]).resolve()
+                if os.getenv("RAG_THAI_DICTIONARY") else None
+            ),
             reasoning_effort=reasoning_effort,
             search_embedding_timeout=float(
                 os.getenv("RAG_SEARCH_EMBEDDING_TIMEOUT", "10")
             ),
         )
+        if settings.bm25_mode not in {"bilingual", "legacy"}:
+            raise ValueError("RAG_BM25_MODE must be bilingual or legacy.")
+        if settings.bm25_mode == "bilingual" and settings.bm25_language != "english":
+            raise ValueError(
+                "Bilingual BM25 uses English + Thai; leave RAG_BM25_LANGUAGE=english."
+            )
         if not 0 <= settings.overlap_chars < settings.chunk_chars:
             raise ValueError("Require 0 <= RAG_OVERLAP_CHARS < RAG_CHUNK_CHARS.")
         if (

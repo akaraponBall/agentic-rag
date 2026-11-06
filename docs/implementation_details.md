@@ -129,7 +129,7 @@ The SDK receives `KnowledgeStore` through `context=store`; this local Python obj
 
 ### 3. Gather evidence and answer
 
-For a normal article question, the model selects `search_articles`. The service embeds the query with the local embedding model and encodes it with BM25. Qdrant searches both named vector fields, fuses rankings with RRF, and returns chunk payloads. There is no additional cross-encoder reranker in this iteration.
+For a normal article question, the model selects `search_articles`. The service embeds the query with the local embedding model and encodes it with the configured BM25 adapter. The default bilingual adapter normalizes lexical text to NFC, segments Thai spans with `newmm`, preserves Thai marks and ASCII identifiers, and retains English stemming and English stopword filtering except negation. Thai stopwords are retained; no token-length cutoff applies. Document and query term IDs use the same stable SHA-256-derived 32-bit mapping. Document weights use BM25 TF normalization (`k=1.2`, `b=0.75`, fixed `avg_len=256`); query terms have unit weights, with Qdrant supplying IDF. Dense inputs and source payloads remain original text. `RAG_BM25_MODE=legacy` selects the previous FastEmbed encoder. Qdrant searches both named vector fields, fuses rankings with RRF, and returns chunk payloads. There is no additional cross-encoder reranker in this iteration.
 
 The model sees the actual returned text, filenames, line ranges, and chunk IDs. It can search differently, inspect neighboring chunks, or write an answer. For example, a question asking for a definition and an implementation tradeoff may require separate searches; there is no hardcoded plan forcing one retrieval pass.
 
@@ -213,3 +213,19 @@ Study and prototype a knowledge graph alongside the current agentic RAG. The pro
 Before implementation, investigate entity and relationship extraction, resolving different names for the same entity, graph schema design, and suitable graph databases. Decide how the agent would select graph lookup or traversal tools and combine their results with article search. Database choice, extraction approach, and integration design remain open until this research is complete.
 
 For an initial prototype, preserve source filenames, line ranges, and chunk references for each extracted relationship so answers can cite the original evidence. Plan for changed or deleted articles, conflicting relationships, extraction errors, and bounded traversal. Compare the prototype with the current retrieval baseline on a small set of relationship-focused questions, assessing answer quality, citation support, ingestion cost, latency, and maintenance complexity before expanding the implementation.
+
+### Lexical index identity
+
+`agent_with_tools/lexical.py` owns the bilingual representation. The corpus
+fingerprint includes lexical mode, policy version, Unicode version, FastEmbed and
+PyThaiNLP versions, and normalized custom dictionary content hash. PyThaiNLP's
+bundled dictionary is tracked by package version. Custom entries extend its Thai
+dictionary. Changes invalidate snapshot reuse; the existing build/verify/publish
+path protects the previous snapshot on failure. Runtime lexical configuration
+changes require ingestion before search, preventing a new query representation
+from being used against stale vectors. Ranking-only settings remain independent.
+
+The default mode is `bilingual`; `RAG_BM25_LANGUAGE=english` controls the English
+analyzer. Other languages remain available through legacy mode. This change does
+not add reranking, entity filters, score thresholds, or answer validation. See
+[lexical evaluation](lexical_evaluation.md) for reproducible results and limits.

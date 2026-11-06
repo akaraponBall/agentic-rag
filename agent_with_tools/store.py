@@ -13,6 +13,7 @@ from openai import APIConnectionError, APIStatusError, AsyncOpenAI, omit
 from qdrant_client import QdrantClient, models
 
 from .config import Settings
+from .lexical import BilingualBM25, lexical_identity
 
 
 def chunk_text(text: str, size: int, overlap: int):
@@ -62,6 +63,8 @@ class KnowledgeStore:
             else dense_client
         )
         self.sparse = sparse_model
+        self._sparse_injected = sparse_model is not None
+        self._sparse_identity = None
         self.manifest_path = settings.state / "index.json"
         self.manifest = None
 
@@ -77,15 +80,28 @@ class KnowledgeStore:
         )
 
     def sparse_encoder(self):
+        identity = lexical_identity(
+            self.settings.bm25_mode,
+            self.settings.bm25_language,
+            self.settings.thai_dictionary,
+        )
+        if not self._sparse_injected and identity != self._sparse_identity:
+            self.sparse = None
         if self.sparse is None:
             self.progress(
                 "[ingestion] Loading FastEmbed BM25 (first use may download small language resources)."
             )
-            self.sparse = SparseTextEmbedding(
-                model_name="Qdrant/bm25",
-                language=self.settings.bm25_language,
-                cache_dir=str(self.settings.state / "models"),
-            )
+            if self.settings.bm25_mode == "bilingual":
+                self.sparse = BilingualBM25(
+                    self.settings.state / "models", self.settings.thai_dictionary
+                )
+            else:
+                self.sparse = SparseTextEmbedding(
+                    model_name="Qdrant/bm25",
+                    language=self.settings.bm25_language,
+                    cache_dir=str(self.settings.state / "models"),
+                )
+            self._sparse_identity = identity
         return self.sparse
 
     async def embeddings(self, texts, *, query=False):
@@ -202,6 +218,11 @@ class KnowledgeStore:
             "bm25_avg_len": 256,
             "bm25_k": 1.2,
             "bm25_b": 0.75,
+            "lexical": lexical_identity(
+                self.settings.bm25_mode,
+                self.settings.bm25_language,
+                self.settings.thai_dictionary,
+            ),
         }
         fingerprint = hashlib.sha256(
             json.dumps([config, documents], ensure_ascii=False).encode()
@@ -365,6 +386,14 @@ class KnowledgeStore:
                 "Require a nonempty query <= 4000 characters and limit 1..8"
             )
         collection = self.active()
+        if self.manifest["config"].get("lexical") != lexical_identity(
+            self.settings.bm25_mode,
+            self.settings.bm25_language,
+            self.settings.thai_dictionary,
+        ):
+            raise RuntimeError(
+                "Lexical settings changed; rebuild the index before searching."
+            )
         warning = None
         try:
             dense = (await self.embeddings([query], query=True))[0]

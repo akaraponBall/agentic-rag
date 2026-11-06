@@ -77,7 +77,7 @@ Optional web research
 
 The program always invokes the ingestion tool before creating the chat agent. The LLM receives the local search/read tools and any configured MCP tools; it cannot rebuild the corpus during a conversation. Chunking and embedding are internal ingestion steps, rather than extra tools the model must coordinate.
 
-Articles are split into overlapping character windows, preferring paragraph/line/word boundaries. Defaults: 1,000 characters with 200 characters of overlap. Source offsets and line ranges are preserved. Local dense embeddings are requested in batches; FastEmbed `Qdrant/bm25` generates sparse vectors, with Qdrant computing IDF.
+Articles are split into overlapping character windows, preferring paragraph/line/word boundaries. Defaults: 1,000 characters with 200 characters of overlap. Source offsets and line ranges are preserved. Local dense embeddings are requested in batches; The bilingual BM25 adapter segments Thai with PyThaiNLP `newmm`, preserves identifiers, and retains English Snowball stemming, with Qdrant computing IDF. Original text goes unchanged to the embedding model.
 
 Embedding requests omit `encoding_format` for compatibility with LiteLLM's Ollama route, which can reject this parameter for both `float` and `base64`. Simply leaving the SDK argument unset is insufficient: the OpenAI Python SDK adds `base64` automatically. The application removes the field using `extra_body={"encoding_format": omit}` and accepts the server's default float vectors.
 
@@ -154,7 +154,9 @@ To move to self-hosting later, change `LANGFUSE_BASE_URL` and the project keys. 
 | `RAG_STATE_DIR` | `.rag/` | Index, history, logs, and BM25 cache |
 | `RAG_CHUNK_CHARS` / `RAG_OVERLAP_CHARS` | `1000` / `200` | Character-based chunking |
 | `RAG_BATCH_SIZE` | `16` | Embedding/indexing batch size |
-| `RAG_BM25_LANGUAGE` | `english` | Supported FastEmbed analyzer language |
+| `RAG_BM25_MODE` | `bilingual` | English–Thai adapter; `legacy` restores FastEmbed preprocessing |
+| `RAG_THAI_DICTIONARY` | unset | Optional UTF-8 dictionary, one additional Thai term per line |
+| `RAG_BM25_LANGUAGE` | `english` | FastEmbed analyzer language in legacy mode; keep `english` in bilingual mode |
 | `RAG_SEARCH_EMBEDDING_TIMEOUT` | `10` | Query embedding HTTP timeout in seconds; no HTTP retries before local BM25 fallback |
 | `TOTAL_CONTEXT_LENGTH` | `32768` | Set to the actual model-server context limit |
 | `OUTPUT_TOKENS_PER_TURN` | `2000` | Per-call completion limit |
@@ -247,6 +249,20 @@ uv run python -m unittest discover -s tests -v
 
 Tests use real embedded Qdrant and BM25 with deterministic embedding, Responses, and Chat Completions fixtures. They cover retrieval, neighbor reads, source-span preservation, adaptive splitting, snapshot reuse/rebuild failures, direct tool execution, SQLite restart memory, failed-turn rollback, Ctrl+C cleanup, unified JSON logs, secret redaction, Bangkok timestamps, optional MCP connectivity, API fallback, reasoning-effort configuration, and deduplicated console tool/chunk diagnostics. Langfuse tests audit real SDK spans with an in-memory exporter for both model APIs, credential masking, session grouping, failure/cancellation marking, and a 180-message history exceeding the old 128-attribute budget. They also check that JSONL omits conversation and tool payloads while console rendering remains intact. The loopback fixture needs permission to bind a local socket; first-time BM25 setup needs network access. These checks verify implementation behavior, not local-model answer accuracy.
 
-This is a local experiment: no PDF/OCR/HTML ingestion, production authorization layer, reranker, automatic history compaction, exhaustive database aggregation, or deterministic semantic citation verifier is implemented. English BM25 is the default; evaluate tokenization before using other languages, particularly Thai. The splitter can cut tables/code blocks. Model capability, source quality, and retrieval settings all affect answer quality.
+This is a local experiment: no PDF/OCR/HTML ingestion, production authorization layer, reranker, automatic history compaction, exhaustive database aggregation, or deterministic semantic citation verifier is implemented. English–Thai BM25 is the default. Synthetic lexical evaluation improves Thai ranking, but does not establish production answer quality or reliable abstention. The splitter can cut tables/code blocks. Model capability, source quality, and retrieval settings all affect answer quality.
 
 Earlier notebooks originated from Ed Donner's Agentic RAG example. The original MIT copyright/license notice is retained in [LICENSE](LICENSE).
+
+### English–Thai lexical evaluation
+
+Run `uv run python -m evaluations.compare_lexical --output /tmp/lexical-results.json`.
+The checked-in dataset contains 30 synthetic passages and 41 labeled queries;
+[results and limitations](docs/lexical_evaluation.md) describe the comparison.
+Only BM25 is measured: embeddings, hybrid fusion, and answer generation are outside
+this benchmark. Language resources are cached under the temporary test directory.
+
+Changing lexical mode, tokenizer versions, or custom dictionary contents triggers
+an index rebuild on startup. The new default therefore rebuilds an existing legacy
+index on the next start. Failed rebuilds preserve the published snapshot. To retain
+the previous analyzer, set `RAG_BM25_MODE=legacy`. The local `.env` is not modified.
+PyThaiNLP data defaults to the model cache (or respects `PYTHAINLP_DATA` if set).
