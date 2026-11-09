@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .temporal_models import Sidecar, TemporalValue, parse_time
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def digest(value):
@@ -91,6 +91,10 @@ def source_records(settings, documents, workspace):
                 "metadata_origin": "sidecar" if path.exists() else "unknown",
                 "metadata_evidence": {},
                 "final_chunks": [],
+                "description": "",
+                "topics": [],
+                "entities": [],
+                "extraction_status": "unprocessed",
                 **dates,
             }
         )
@@ -111,6 +115,8 @@ def validate_catalog(catalog, chunks):
             if (
                 chunk is None
                 or chunk["source"] != doc["source"]
+                or chunk.get("document_id") != doc["document_id"]
+                or chunk.get("document_revision") != doc["document_revision"]
                 or chunk["text"] != doc["text"][chunk["char_start"] : chunk["char_end"]]
             ):
                 raise ValueError("Final chunk does not match source snapshot")
@@ -121,50 +127,83 @@ def validate_catalog(catalog, chunks):
     if seen != set(expected):
         raise ValueError("Incomplete final chunk catalog")
     if catalog.get("status") == "ready":
-        if set(catalog["chunk_episodes"]) != seen or any(
-            not e for e in catalog["chunk_episodes"].values()
-        ):
-            raise ValueError("Incomplete episode coverage")
-        for chunk_id, episodes in catalog["chunk_episodes"].items():
-            if any(
-                e not in catalog["episodes"]
-                or catalog["episodes"][e]["chunk_id"] != chunk_id
-                for e in episodes
-            ):
-                raise ValueError("Dangling reverse episode mapping")
+        ready = {
+            d["document_id"]: d
+            for d in documents.values()
+            if d["extraction_status"] == "ready"
+        }
+        if {s["document_id"] for s in catalog["episodes"].values()} != set(
+            ready
+        ) or len(catalog["episodes"]) != len(ready):
+            raise ValueError("Incomplete document graph coverage")
+        expected_chunks = {c for d in ready.values() for c in d["final_chunks"]}
+        if set(catalog["chunk_episodes"]) != expected_chunks:
+            raise ValueError("Incomplete document reverse mapping")
         for episode, support in catalog["episodes"].items():
-            chunk = expected.get(support["chunk_id"])
+            doc = ready[support["document_id"]]
             if (
-                chunk is None
-                or support["generation_id"] != catalog["generation_id"]
-                or digest(chunk["text"]) != support["text_hash"]
+                support["generation_id"] != catalog["generation_id"]
+                or support["document_revision"] != doc["document_revision"]
+                or support["text_hash"] != digest(doc["text"])
+                or support["chunk_ids"] != doc["final_chunks"]
+                or any(
+                    catalog["chunk_episodes"].get(c) != [episode]
+                    for c in doc["final_chunks"]
+                )
             ):
-                raise ValueError("Invalid episode provenance")
-            doc = documents[support["document_id"]]
+                raise ValueError("Invalid document graph provenance")
+        from .temporal_models import RELATION_KINDS, Span
+
+        for relation in catalog.get("relationships", []):
+            source = documents.get(relation["source_document"])
+            target = documents.get(relation["target_document"])
             if (
-                support["document_revision"] != doc["document_revision"]
-                or episode not in catalog["chunk_episodes"][chunk["chunk_id"]]
+                source is None
+                or target is None
+                or source == target
+                or relation["kind"] not in RELATION_KINDS
+                or relation["certainty"] not in {"accepted", "uncertain"}
+                or relation["generation_id"] != catalog["generation_id"]
+                or relation["document_revision"] != source["document_revision"]
+                or not relation["evidence"]
             ):
-                raise ValueError("Invalid episode revision or reverse mapping")
+                raise ValueError("Invalid document relationship")
+            for evidence in relation["evidence"]:
+                if evidence["document_id"] not in {
+                    source["document_id"],
+                    target["document_id"],
+                }:
+                    raise ValueError(
+                        "Relationship evidence belongs to another document"
+                    )
+                Span.model_validate(
+                    {k: evidence[k] for k in ("start", "end", "quote")}
+                ).validate_text(documents[evidence["document_id"]]["text"])
         for mention in catalog["mentions"]:
             from .temporal_models import Span
 
-            Span.model_validate(mention["evidence"]).validate_text(
-                documents[mention["document_id"]]["text"]
-            )
+            supports = mention.get("evidences", [mention["evidence"]])
+            for support in supports:
+                Span.model_validate(support).validate_text(
+                    documents[mention["document_id"]]["text"]
+                )
+            if mention["evidence"] not in supports:
+                raise ValueError("Missing primary event support")
             if (
                 mention["event_id"] not in catalog["events"]
                 or mention["chunk_id"] not in expected
             ):
                 raise ValueError("Dangling event membership")
-            window = expected[mention["chunk_id"]]
-            if (
-                not window["char_start"]
-                <= mention["evidence"]["start"]
-                < mention["evidence"]["end"]
-                <= window["char_end"]
-            ):
-                raise ValueError("Event mention lies outside its supporting chunk")
+            for chunk_id in mention.get("support_chunk_ids", [mention["chunk_id"]]):
+                window = expected[chunk_id]
+                if window["source"] != documents[mention["document_id"]][
+                    "source"
+                ] or not any(
+                    window["char_start"] < support["end"]
+                    and window["char_end"] > support["start"]
+                    for support in supports
+                ):
+                    raise ValueError("Event mention has invalid supporting chunks")
 
 
 def load_catalog(state, temporal, chunks):

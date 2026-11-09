@@ -210,16 +210,24 @@ class KnowledgeStore:
             raise ValueError(
                 "No nonempty UTF-8 .md/.markdown/.txt articles found; chat was not started."
             )
-        records = workspace = None
-        if self.settings.temporal_mode != "off":
-            from .documents import source_records, workspace_id
+        from .documents import digest, source_records, workspace_id
 
-            workspace = workspace_id(self.settings.state)
+        workspace = workspace_id(self.settings.state)
+        identities = {
+            source: {
+                "document_id": str(uuid.uuid5(uuid.UUID(workspace), source)),
+                "document_revision": digest(text),
+            }
+            for source, text in documents
+        }
+        records = None
+        if self.settings.temporal_mode != "off":
             # Operator input errors are fatal in both enabled modes, before
             # staging a collection or connecting to any graph/model client.
             records = source_records(self.settings, documents, workspace)
         config = {
-            "format": 2,
+            "format": 3,
+            "workspace": workspace,
             "root": str(self.settings.articles),
             "embedding_endpoint": self.settings.embedding_endpoint,
             "embedding_model": self.settings.embedding_model,
@@ -278,6 +286,7 @@ class KnowledgeStore:
                 chunks.append(
                     {
                         "source": source,
+                        **identities[source],
                         "chunk_index": i,
                         "text": content,
                         "char_start": start,
@@ -512,7 +521,13 @@ class KnowledgeStore:
         return {"chunk_id": str(point.id), **payload}
 
     async def search(
-        self, query: str, limit: int = 4, *, chunk_ids=None, bm25_only=False
+        self,
+        query: str,
+        limit: int = 4,
+        *,
+        chunk_ids=None,
+        document_ids=None,
+        bm25_only=False,
     ):
         if not query.strip() or len(query) > 4000 or not 1 <= limit <= 8:
             raise ValueError(
@@ -529,11 +544,29 @@ class KnowledgeStore:
                 "Lexical settings changed; rebuild the index before searching."
             )
         warning = None
-        scope_filter = (
-            models.Filter(must=[models.HasIdCondition(has_id=chunk_ids)])
-            if chunk_ids is not None
-            else None
-        )
+        conditions = []
+        if chunk_ids is not None:
+            conditions.append(models.HasIdCondition(has_id=chunk_ids))
+        if document_ids is not None:
+            if not isinstance(document_ids, list) or len(document_ids) > 100:
+                raise ValueError(
+                    "document_ids must be a list of at most 100 document UUIDs"
+                )
+            for identifier in document_ids:
+                uuid.UUID(identifier)
+            if not document_ids:
+                return {
+                    "status": "empty",
+                    "query": query,
+                    "chunks": [],
+                    "retrieval": "document filter",
+                }
+            conditions.append(
+                models.FieldCondition(
+                    key="document_id", match=models.MatchAny(any=document_ids)
+                )
+            )
+        scope_filter = models.Filter(must=conditions) if conditions else None
         try:
             if bm25_only:
                 dense = None
@@ -609,7 +642,8 @@ class KnowledgeStore:
                     dict.fromkeys(
                         m["event_id"]
                         for m in self.temporal_catalog["mentions"]
-                        if m["chunk_id"] == chunk["chunk_id"]
+                        if chunk["chunk_id"]
+                        in m.get("support_chunk_ids", [m["chunk_id"]])
                     )
                 )[:20]
                 chunk["event_candidates"] = [
@@ -619,7 +653,7 @@ class KnowledgeStore:
                         "description": m["description"][:200],
                     }
                     for m in self.temporal_catalog["mentions"]
-                    if m["chunk_id"] == chunk["chunk_id"]
+                    if chunk["chunk_id"] in m.get("support_chunk_ids", [m["chunk_id"]])
                 ][:2]
             result["temporal_available"] = self.temporal_adapter is not None
         return result

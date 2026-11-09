@@ -29,11 +29,14 @@ from .prompts import INSTRUCTIONS
 from .store import KnowledgeStore
 from .terminal import HELP, Terminal
 from .tools import (
+    get_document_relationships,
     get_event_timeline,
     ingest_articles,
     log_tool_call,
     read_article_chunk,
+    read_document,
     search_articles,
+    search_document_graph,
     search_temporal_documents,
 )
 
@@ -145,6 +148,9 @@ class Diagnostics(RunHooks[KnowledgeStore]):
             {
                 "search_articles": "Searching internal articles…",
                 "read_article_chunk": "Reading an article passage and surrounding context…",
+                "search_document_graph": "Finding documents and graph metadata…",
+                "get_document_relationships": "Finding related documents…",
+                "read_document": "Reading original document text…",
                 "search_temporal_documents": "Finding related reports and developments…",
                 "get_event_timeline": "Reading the event timeline and source evidence…",
                 "web_search_exa": "Searching the web with Exa…",
@@ -157,6 +163,9 @@ class Diagnostics(RunHooks[KnowledgeStore]):
             for local_tool in (
                 search_articles,
                 read_article_chunk,
+                search_document_graph,
+                get_document_relationships,
+                read_document,
                 search_temporal_documents,
                 get_event_timeline,
             )
@@ -176,14 +185,35 @@ class Diagnostics(RunHooks[KnowledgeStore]):
             data = tool_payload(result)
         except (ValueError, TypeError):
             data = {"error_or_unparsed_result": str(result)}
-        if "chunks" not in data:
+        # Document discovery can return chunk references without passage text.
+        # Only complete evidence chunks belong in the per-turn passage display.
+        chunk_fields = {"chunk_id", "source", "line_start", "line_end", "text"}
+        returned = [
+            chunk
+            for chunk in data.get("chunks", [])
+            if isinstance(chunk, dict) and chunk_fields <= chunk.keys()
+        ]
+        metadata = any(
+            key in data for key in ("documents", "relationships", "document")
+        )
+        if "chunks" not in data or metadata or len(returned) != len(data["chunks"]):
+            displayed = {key: value for key, value in data.items() if key != "chunks"}
+            counts = {
+                key: len(data[key])
+                for key in ("documents", "relationships")
+                if isinstance(data.get(key), list)
+            }
             self.logger.info(
-                f"[tool result] {tool.name}: {json.dumps(data, ensure_ascii=False)}",
-                extra={"event": "tool_result", "console": True},
+                f"[tool result] {tool.name}: {json.dumps(displayed, ensure_ascii=False)}",
+                extra={
+                    "event": "tool_result",
+                    "data": {"tool": tool.name, **counts},
+                    "console": True,
+                },
             )
-            return
+            if not returned:
+                return
 
-        returned = data["chunks"]
         new_chunks = []
         for chunk in returned:
             if chunk["chunk_id"] not in self.chunks:
@@ -298,7 +328,15 @@ async def run(args):
             async with connect_mcp_servers(args.mcp_config, logger) as mcp_servers:
                 tools = [search_articles, read_article_chunk]
                 if settings.temporal_mode != "off":
-                    tools.extend([search_temporal_documents, get_event_timeline])
+                    tools.extend(
+                        [
+                            search_document_graph,
+                            get_document_relationships,
+                            read_document,
+                            search_temporal_documents,
+                            get_event_timeline,
+                        ]
+                    )
                 tool_schemas = [
                     {
                         "name": tool.name,

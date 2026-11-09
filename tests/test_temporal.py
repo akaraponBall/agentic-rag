@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx2 as httpx
 import numpy as np
@@ -29,9 +29,10 @@ from agent_with_tools.temporal import (
     validate_model_response,
 )
 from agent_with_tools.temporal_models import (
+    DocumentExtraction,
     MatchDecision,
+    RelationshipExtraction,
     Span,
-    WindowExtraction,
     parse_time,
 )
 from agent_with_tools.temporal_retrieval import (
@@ -103,8 +104,8 @@ class Graph:
 
     async def extract(self, schema, instruction, data):
         type(self).extraction_calls += 1
-        if schema is WindowExtraction:
-            text = data["window_text"]
+        if schema is DocumentExtraction:
+            text = data["document_text"]
             subject = re.search(r"Incident: ([\w-]+)", text)
             date = re.search(r"Observed: ([\d-]+)", text)
             mentions = []
@@ -125,11 +126,18 @@ class Graph:
                 ]
             return schema.model_validate(
                 {
+                    "title": "Fixture document",
+                    "description": text.strip()[:1000],
+                    "topics": ["flood"] if subject else ["MCP"],
+                    "entities": [subject[1]] if subject else ["MCP"],
+                    "document_kind": "report" if subject else "other",
                     "published_time": None,
                     "publication_evidence_id": None,
                     "mentions": mentions,
                 }
             )
+        if schema is RelationshipExtraction:
+            return RelationshipExtraction(relationships=[])
         return MatchDecision(
             decision="same_event"
             if data["left"]["subject"] == data["right"]["subject"]
@@ -141,7 +149,7 @@ class Graph:
 
     async def add_episode(self, chunk, reference, previous, context):
         self.records[self.name]["episodes"] += 1
-        return self.generation + ":" + chunk["chunk_id"]
+        return chunk["document_id"]
 
     async def publish_records(self, catalog):
         self.records[self.name]["ready"] = True
@@ -635,7 +643,9 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
             self.store.collection_chunks(published["collection"]),
         )
 
-    async def test_mid_episode_failure_and_build_cancellation_do_not_publish(self):
+    async def test_mid_document_registration_failure_and_build_cancellation_do_not_publish(
+        self,
+    ):
         await self.ready()
         original = self.store.manifest_path.read_bytes()
         self.write(
@@ -779,7 +789,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
                 instance, schema, instruction, data, *, invalid_span=invalid_span
             ):
                 value = await original(instance, schema, instruction, data)
-                if invalid_span and schema is WindowExtraction and value.mentions:
+                if invalid_span and schema is DocumentExtraction and value.mentions:
                     return value.model_copy(
                         update={
                             "mentions": [
@@ -800,6 +810,316 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
                 await self.store.ingest()
             self.assertEqual(self.store.manifest_path.read_bytes(), saved)
 
+    async def test_whole_document_extraction_independent_of_chunk_count(self):
+        self.store.settings = replace(self.settings, chunk_chars=70, overlap_chars=10)
+        received = []
+        original = Graph.extract
+
+        async def observed(instance, schema, instruction, data):
+            if schema is DocumentExtraction:
+                received.append(data["document_text"])
+            return await original(instance, schema, instruction, data)
+
+        with patch.object(Graph, "extract", observed):
+            await self.store.ingest()
+        catalog = self.store.temporal_catalog
+        self.assertEqual(len(received), 5)
+        self.assertEqual(set(received), {d["text"] for d in catalog["documents"]})
+        self.assertGreater(len(catalog["chunks"]), len(received))
+        self.assertEqual(len(catalog["episodes"]), 5)
+        for doc in catalog["documents"]:
+            chunks = [
+                c for c in catalog["chunks"] if c["document_id"] == doc["document_id"]
+            ]
+            self.assertEqual(len(chunks), len(doc["final_chunks"]))
+            self.assertTrue(
+                all(c["document_revision"] == doc["document_revision"] for c in chunks)
+            )
+            scoped = await self.store.search(
+                "flood", 8, document_ids=[doc["document_id"]]
+            )
+            self.assertTrue(
+                all(c["document_id"] == doc["document_id"] for c in scoped["chunks"])
+            )
+        self.assertEqual(
+            (await self.store.search("flood", document_ids=[]))["chunks"], []
+        )
+
+    async def test_metadata_selectors_repair_once_before_applying_or_caching(self):
+        original = Graph.extract
+        for field in ("publication_evidence_id", "evidence_id", "evidence_ids"):
+            text = f"Incident: flood-1\nObserved: 2026-09-01\nRepair {field}"
+            self.write(f"repair-{field}.md", None, text)
+            calls = []
+
+            async def response(
+                instance,
+                schema,
+                instruction,
+                data,
+                *,
+                field=field,
+                text=text,
+                calls=calls,
+            ):
+                value = await original(instance, schema, instruction, data)
+                if schema is DocumentExtraction and data["document_text"] == text:
+                    calls.append(instruction)
+                    self.assertTrue(
+                        all(
+                            set(w) == {"evidence_id", "quote"}
+                            for w in data["evidence_windows"]
+                        )
+                    )
+                    self.assertEqual(
+                        [w["evidence_id"] for w in data["evidence_windows"]],
+                        list(range(len(data["evidence_windows"]))),
+                    )
+                    if len(calls) == 1:
+                        if field == "publication_evidence_id":
+                            return value.model_copy(update={field: 1741})
+                        return value.model_copy(
+                            update={
+                                "mentions": [
+                                    value.mentions[0].model_copy(
+                                        update={
+                                            field: [1741]
+                                            if field == "evidence_ids"
+                                            else 1741
+                                        }
+                                    )
+                                ]
+                            }
+                        )
+                return value
+
+            with patch.object(Graph, "extract", response):
+                await self.store.ingest()
+            self.assertEqual(len(calls), 2)
+            self.assertIn("previous extraction", calls[1])
+            source = f"repair-{field}.md"
+            mentions = [
+                m
+                for m in self.store.temporal_catalog["mentions"]
+                if m["source"] == source
+            ]
+            self.assertEqual(len(mentions), 1)
+
+    async def test_metadata_repeated_invalid_selector_preserves_snapshot_and_diagnoses_field(
+        self,
+    ):
+        await self.ready()
+        saved = self.store.manifest_path.read_bytes()
+        text = "Incident: flood-1\nObserved: 2026-09-01\nPersistent invalid selector"
+        self.write("invalid.md", None, text)
+        original = Graph.extract
+        calls = []
+
+        async def response(instance, schema, instruction, data):
+            value = await original(instance, schema, instruction, data)
+            if schema is DocumentExtraction and data["document_text"] == text:
+                calls.append(instruction)
+                return value.model_copy(
+                    update={
+                        "mentions": [
+                            value.mentions[0].model_copy(
+                                update={"evidence_ids": [1741]}
+                            )
+                        ]
+                    }
+                )
+            return value
+
+        with patch.object(Graph, "extract", response), self.assertRaises(RuntimeError):
+            await self.store.ingest()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.store.manifest_path.read_bytes(), saved)
+        journals = [
+            json.loads(p.read_text())
+            for p in self.settings.state.glob("generations/*/journal.json")
+        ]
+        failure = next(
+            j for j in journals if j.get("error_code") == "invalid_evidence_id"
+        )
+        self.assertEqual(failure["stage"], "metadata_provenance")
+        self.assertEqual(failure["model_diagnostics"]["attempt"], 2)
+        self.assertEqual(failure["model_diagnostics"]["evidence_id"], 1741)
+        self.assertEqual(
+            failure["model_diagnostics"]["evidence_field"],
+            "mention_additional_evidence_id",
+        )
+        self.assertIn("document_id", failure["model_diagnostics"])
+
+    async def test_document_extraction_cache_survives_unrelated_source_change(self):
+        await self.store.ingest()
+        received = []
+        original = Graph.extract
+
+        async def observed(instance, schema, instruction, data):
+            if schema is DocumentExtraction:
+                received.append(data["document_text"])
+            return await original(instance, schema, instruction, data)
+
+        self.write("mcp.md", None, "MCP introduction and tool discovery")
+        with patch.object(Graph, "extract", observed):
+            await self.store.ingest()
+        self.assertEqual(received, ["MCP introduction and tool discovery"])
+
+    async def test_oversized_document_is_explicitly_unprocessed_and_still_searchable(
+        self,
+    ):
+        original = Graph.extract
+
+        async def oversized(instance, schema, instruction, data):
+            if schema is DocumentExtraction and "INITIALONLY" in data["document_text"]:
+                raise TemporalModelError("context_budget")
+            return await original(instance, schema, instruction, data)
+
+        with patch.object(Graph, "extract", oversized):
+            await self.store.ingest()
+        catalog = self.store.temporal_catalog
+        doc = next(d for d in catalog["documents"] if d["source"] == "z-initial.md")
+        self.assertEqual(doc["extraction_status"], "context_exceeded")
+        self.assertEqual(len(catalog["episodes"]), 4)
+        self.assertEqual(
+            len(
+                (
+                    await self.store.search(
+                        "INITIALONLY", document_ids=[doc["document_id"]]
+                    )
+                )["chunks"]
+            ),
+            1,
+        )
+
+    async def test_topical_document_links_have_validated_two_source_evidence(self):
+        self.write("mcp-intro.md", None, "MCP is a protocol for tools.")
+        self.write("mcp-guide.md", None, "MCP implementation guide explains tools.")
+        original = Graph.extract
+
+        async def related(instance, schema, instruction, data):
+            if (
+                schema is RelationshipExtraction
+                and "MCP" in data["left"]["description"]
+                and "MCP" in data["right"]["description"]
+            ):
+                return schema.model_validate(
+                    {
+                        "relationships": [
+                            {
+                                "kind": "APP_RELATED_SUBJECT",
+                                "source": "left",
+                                "certainty": "accepted",
+                                "explanation": "Both discuss MCP tools",
+                                "left_evidence_id": 0,
+                                "right_evidence_id": 0,
+                            }
+                        ]
+                    }
+                )
+            return await original(instance, schema, instruction, data)
+
+        with patch.object(Graph, "extract", related):
+            await self.store.ingest()
+        links = [
+            r
+            for r in self.store.temporal_catalog["relationships"]
+            if r["kind"] == "APP_RELATED_SUBJECT"
+        ]
+        self.assertEqual(len(links), 1)
+        self.assertEqual(len(links[0]["evidence"]), 2)
+        self.assertEqual(len(self.store.temporal_catalog["events"]), 2)
+
+    async def test_event_matching_overflow_keeps_document_graph_ready(self):
+        original = Graph.extract
+
+        async def oversized(instance, schema, instruction, data):
+            if schema is MatchDecision:
+                raise TemporalModelError("context_budget")
+            return await original(instance, schema, instruction, data)
+
+        with patch.object(Graph, "extract", oversized):
+            await self.store.ingest()
+        catalog = self.store.temporal_catalog
+        self.assertEqual(catalog["status"], "ready")
+        self.assertEqual(len(catalog["episodes"]), 5)
+        self.assertGreater(catalog["event_matching_context_exceeded"], 0)
+        self.assertTrue(catalog["uncertain_links"])
+        self.assertTrue(
+            any("memberships remain unresolved" in w for w in catalog["warnings"])
+        )
+
+    async def test_temporal_search_uses_later_supporting_passage(self):
+        self.store.settings = replace(self.settings, chunk_chars=60, overlap_chars=0)
+        await self.store.ingest()
+        original = self.store.search
+        admitted = []
+
+        async def lexical(query, limit=4, *, chunk_ids=None, **kwargs):
+            admitted.extend(chunk_ids or [])
+            return await original(query, limit, chunk_ids=chunk_ids, bm25_only=True)
+
+        with patch.object(self.store, "search", lexical):
+            result = await TemporalRetrieval(self.store).search("INITIALONLY")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(any("INITIALONLY" in c["text"] for c in result["chunks"]))
+        mention = next(
+            m
+            for m in self.store.temporal_catalog["mentions"]
+            if m["source"] == "z-initial.md"
+        )
+        self.assertGreater(len(mention["support_chunk_ids"]), 1)
+        self.assertTrue(set(mention["support_chunk_ids"]) <= set(admitted))
+        self.assertEqual(result["events"][0]["event_id"], mention["event_id"])
+
+    async def test_long_document_retains_date_evidence_from_separate_header(self):
+        text = "2026-09-01\nIncident: flood-1\n" + "Context without a date.\n" * 850
+        self.write("long.md", None, text)
+        original = Graph.extract
+
+        async def full_document(instance, schema, instruction, data):
+            value = await original(instance, schema, instruction, data)
+            if schema is DocumentExtraction and data["document_text"] == text:
+                self.assertGreater(len(text), 16000)
+                # Above 16k the selector list contains individual source lines.
+                mention = value.mentions[0].model_copy(
+                    update={"evidence_id": 1, "evidence_ids": [0]}
+                )
+                return value.model_copy(update={"mentions": [mention]})
+            return value
+
+        with patch.object(Graph, "extract", full_document):
+            await self.store.ingest()
+        mention = next(
+            m
+            for m in self.store.temporal_catalog["mentions"]
+            if m["source"] == "long.md"
+        )
+        self.assertEqual(mention["event_time"]["original"], "2026-09-01")
+        self.assertEqual(len(mention["evidences"]), 2)
+        self.assertEqual(mention["evidence"]["quote"], "Incident: flood-1\n")
+
+    async def test_full_document_support_does_not_displace_timeline_dates(self):
+        text = "Incident: flood-3\nObserved: 2026-10-01\n" + "More details. " * 650
+        self.write("large.md", "2026-10-01", text)
+        await self.store.ingest()
+        mention = next(
+            m
+            for m in self.store.temporal_catalog["mentions"]
+            if m["source"] == "large.md"
+        )
+        self.assertGreater(len(mention["event_time"]["evidence"][0]["quote"]), 8000)
+        result = await TemporalRetrieval(self.store).timeline(mention["event_id"])
+        self.assertEqual(len(result["entries"]), 1)
+        entry = result["entries"][0]
+        self.assertEqual(entry["document_id"], mention["document_id"])
+        self.assertEqual(entry["event_time"]["original"], "2026-10-01")
+        self.assertEqual(entry["observation_time"]["original"], "2026-10-01")
+        self.assertTrue(entry["evidence_requires_document_read"])
+        self.assertLessEqual(len(entry["support_chunk_ids"]), 8)
+        self.assertEqual(entry["support_offsets"], [{"start": 0, "end": len(text)}])
+        self.assertNotIn("evidence", entry["event_time"])
+
     async def test_later_update_revision_not_visible_at_original_publication(self):
         path = self.settings.articles / "z-initial.md.meta.json"
         metadata = json.loads(path.read_text())
@@ -810,3 +1130,69 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
             event, known_by="2026-09-03"
         )
         self.assertNotIn("z-initial.md", [c["source"] for c in result["chunks"]])
+
+
+class RelationshipEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_evidence_retries_once_and_publishes_only_valid_pair(self):
+        await self.check_pair(repair=True)
+
+    async def test_repeated_invalid_evidence_has_safe_diagnostics_and_no_partial_edges(
+        self,
+    ):
+        await self.check_pair(repair=False)
+
+    async def check_pair(self, repair):
+        from agent_with_tools.temporal_ingestion import build_relationships
+
+        docs = [
+            {
+                "document_id": name,
+                "document_revision": "revision",
+                "text": "MCP",
+                "title": "MCP",
+                "description": "MCP guide",
+                "topics": ["MCP"],
+                "entities": [],
+                "published_time": {},
+                "extraction_status": "ready",
+            }
+            for name in ("a", "b")
+        ]
+        catalog = {"documents": docs, "generation_id": "generation", "warnings": []}
+        windows = {
+            name: [{"start": 0, "end": 3, "quote": "MCP"}] for name in ("a", "b")
+        }
+        base = {
+            "kind": "APP_RELATED_SUBJECT",
+            "source": "left",
+            "certainty": "accepted",
+            "explanation": "Shared protocol",
+            "left_evidence_id": 0,
+            "right_evidence_id": 0,
+        }
+        invalid = RelationshipExtraction.model_validate(
+            {"relationships": [base, base | {"right_evidence_id": 999}]}
+        )
+        valid = RelationshipExtraction.model_validate({"relationships": [base]})
+        adapter = SimpleNamespace(
+            extract=AsyncMock(side_effect=[invalid, valid if repair else invalid])
+        )
+        if repair:
+            await build_relationships(adapter, catalog, windows)
+            self.assertEqual(len(catalog["relationships"]), 1)
+            self.assertEqual(catalog["relationship_coverage"]["evaluated_pairs"], 1)
+        else:
+            with self.assertRaises(TemporalModelError) as caught:
+                await build_relationships(adapter, catalog, windows)
+            self.assertEqual(caught.exception.code, "invalid_evidence_id")
+            self.assertEqual(caught.exception.diagnostics["attempt"], 2)
+            self.assertEqual(caught.exception.diagnostics["evidence_count"], 1)
+            self.assertEqual(catalog["relationships"], [])
+            self.assertIn("nonexistent evidence_id", safe_failure(caught.exception))
+            self.assertNotIn("MCP", str(caught.exception))
+        self.assertEqual(adapter.extract.await_count, 2)
+        for call in adapter.extract.await_args_list:
+            self.assertEqual(
+                call.args[2]["right"]["evidence_windows"][0]["evidence_id"], 0
+            )
+        self.assertIn("previous response", adapter.extract.await_args_list[1].args[1])

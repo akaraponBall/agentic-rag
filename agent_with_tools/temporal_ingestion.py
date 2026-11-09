@@ -20,20 +20,27 @@ from .documents import (
 )
 from .temporal import TemporalAdapter, TemporalModelError, safe_failure
 from .temporal_models import (
+    DocumentExtraction,
     MatchDecision,
+    RelationshipExtraction,
     Span,
     TemporalValue,
-    WindowExtraction,
     parse_time,
 )
 
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 
 
 def source_span(evidence_id, evidence_windows, chunk):
     """Resolve a window-local evidence ID without capturing loop state."""
     if not 0 <= evidence_id < len(evidence_windows):
-        raise ValueError("Extraction invented an evidence span ID")
+        raise TemporalModelError(
+            "invalid_evidence_id",
+            diagnostics={
+                "evidence_id": evidence_id,
+                "evidence_count": len(evidence_windows),
+            },
+        )
     relative = Span.model_validate(evidence_windows[evidence_id])
     relative.validate_text(chunk["text"])
     return relative.model_copy(
@@ -115,92 +122,333 @@ def grounded_time(value, zone, evidence=()):
     return TemporalValue(timezone=zone).model_dump(mode="json")
 
 
-async def build_catalog(adapter, catalog, settings):
-    """One pass over final chunks, followed by corpus-wide event reconciliation."""
-    docs = {d["source"]: d for d in catalog["documents"]}
-    mentions = []
-    for chunk in catalog["chunks"]:
-        catalog["build_stage"] = "metadata_extraction"
-        doc = docs[chunk["source"]]
-        evidence_windows = [
-            {"start": 0, "end": len(chunk["text"]), "quote": chunk["text"]}
-        ]
-        offset = 0
-        for line in chunk["text"].splitlines(keepends=True):
-            if line.strip():
-                evidence_windows.append(
-                    {"start": offset, "end": offset + len(line), "quote": line}
+def document_windows(text):
+    """Evidence selectors only: extraction always receives the entire document."""
+    spans = []
+    if len(text) <= 16000:
+        spans.append({"start": 0, "end": len(text), "quote": text})
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        for start in range(0, len(line), 2000):
+            quote = line[start : start + 2000]
+            if quote.strip():
+                spans.append(
+                    {
+                        "start": offset + start,
+                        "end": offset + start + len(quote),
+                        "quote": quote,
+                    }
                 )
-            offset += len(line)
-        extracted = await adapter.extract(
-            WindowExtraction,
-            "Extract explicitly supported publication metadata and bounded incident/development mentions. "
-            "Select exact supporting span indices from evidence_windows; do not generate offsets or quotes. "
-            "Do not turn broad topics into incidents. Retain release branch, jurisdiction, and location scope. "
-            "incident_date is the identity date of the incident; observation_date is the described development date. "
-            "Only extract valid_from/valid_until for explicitly established world-state intervals; proposed actions are not completed states. "
-            "Use ISO dates only if established; use empty strings or null for unknown values. "
-            "A retrospective publication date is not the event date.",
-            {
-                "window_text": chunk["text"],
-                "sidecar": doc["sidecar"],
-                "evidence_windows": evidence_windows,
-                "evidence_instruction": "Return the zero-based index of a supporting evidence_windows span as evidence_id. Publication evidence must be a publication header in window_text, never a sidecar date or an event date. Use null when absent.",
-            },
-        )
-        catalog["build_stage"] = "metadata_provenance"
+        offset += len(line)
+    return spans
 
+
+def candidate_pairs(documents, limit=12):
+    """Inverted index shortlist; no publication-date exclusion or all-pairs LLM pass."""
+    from collections import defaultdict
+
+    postings = defaultdict(set)
+    terms = {}
+    for doc in documents:
+        labels = doc["topics"] + doc["entities"]
+        tokens = set(
+            re.findall(
+                r"[\w-]+",
+                " ".join(labels + [doc["title"], doc["description"]]).casefold(),
+            )
+        )
+        tokens |= {x.casefold() for x in labels}
+        terms[doc["document_id"]] = tokens
+        for token in tokens:
+            postings[token].add(doc["document_id"])
+    bounded_postings = {token: sorted(ids)[:200] for token, ids in postings.items()}
+    pairs = set()
+    truncated = any(len(ids) > 200 for ids in postings.values())
+    for doc in documents:
+        identifier = doc["document_id"]
+        scores: dict[str, float] = defaultdict(float)
+        for token in terms[identifier]:
+            # Extremely common tags do not produce a quadratic candidate scan.
+            neighbors = bounded_postings[token]
+            for neighbor in neighbors:
+                if neighbor != identifier:
+                    scores[neighbor] += 1 / len(postings[token])
+        ranked = sorted(scores, key=lambda x: (-scores[x], x))
+        truncated |= len(ranked) > limit
+        pairs.update(tuple(sorted((identifier, other))) for other in ranked[:limit])
+    return sorted(pairs), truncated
+
+
+async def build_relationships(adapter, catalog, windows):
+    ready = [d for d in catalog["documents"] if d["extraction_status"] == "ready"]
+    docs = {d["document_id"]: d for d in ready}
+    pairs, truncated = candidate_pairs(ready)
+    catalog["relationship_coverage"] = {
+        "candidate_pairs": len(pairs),
+        "evaluated_pairs": 0,
+        "context_exceeded_pairs": 0,
+        "non_exhaustive": True,
+        "candidate_limit_reached": truncated,
+    }
+    catalog["relationships"] = []
+    if truncated:
+        catalog["warnings"].append(
+            "Relationship candidate budget reached; some document connections remain unexplored."
+        )
+    for left_id, right_id in pairs:
+        catalog["build_stage"] = "relationship_matching"
+        left, right = docs[left_id], docs[right_id]
+        data = {
+            side: {
+                "document_id": doc["document_id"],
+                "title": doc["title"],
+                "description": doc["description"],
+                "published_time": doc["published_time"],
+                "evidence_windows": [
+                    {"evidence_id": i, "quote": span["quote"]}
+                    for i, span in enumerate(windows[doc["document_id"]])
+                ],
+            }
+            for side, doc in (("left", left), ("right", right))
+        }
+        pending = []
+        evaluated = False
+        for attempt in range(2):
+            try:
+                extracted = await adapter.extract(
+                    RelationshipExtraction,
+                    "Identify supported DOCUMENT-to-DOCUMENT relationships. Return no relationships when unsupported. "
+                    "Choose APP_RELATED_SUBJECT for substantive shared subject, APP_SAME_INCIDENT for the same specific incident, "
+                    "APP_ELABORATES for added explanation, APP_UPDATES for actual reported developments, "
+                    "APP_CORRECTS for explicit correction, APP_CONTRADICTS for incompatible claims about the same matter. "
+                    "source is left or right: source elaborates/updates/corrects target. "
+                    "Publication order alone proves none of these semantic relationships. Shared location alone does not establish incident identity. "
+                    "Explain the connection and select supporting evidence_windows IDs in BOTH documents. "
+                    "Mark ambiguous connections uncertain. Do not conflate distinct incidents or scopes."
+                    " Copy left_evidence_id/right_evidence_id from the explicit evidence_id fields on the respective side. "
+                    "Never return start/end character offsets as evidence IDs. "
+                    + (
+                        "Your previous response used a nonexistent evidence ID. Recheck BOTH lists and return only supported relationships, or an empty list."
+                        if attempt
+                        else ""
+                    ),
+                    data,
+                )
+                pending = []
+                for relation in extracted.relationships:
+                    evidence = []
+                    for doc, evidence_id in (
+                        (left, relation.left_evidence_id),
+                        (right, relation.right_evidence_id),
+                    ):
+                        try:
+                            span = source_span(
+                                evidence_id,
+                                windows[doc["document_id"]],
+                                {"text": doc["text"], "char_start": 0},
+                            )
+                        except TemporalModelError as error:
+                            error.diagnostics.update(
+                                {
+                                    "document_id": doc["document_id"],
+                                    "left_document_id": left_id,
+                                    "right_document_id": right_id,
+                                    "attempt": attempt + 1,
+                                }
+                            )
+                            raise
+                        evidence.append(
+                            {"document_id": doc["document_id"], **span.model_dump()}
+                        )
+                    pending.append((relation, evidence))
+                evaluated = True
+                break
+            except TemporalModelError as error:
+                if error.code == "context_budget":
+                    catalog["relationship_coverage"]["context_exceeded_pairs"] += 1
+                    pending = []
+                    break
+                if error.code != "invalid_evidence_id" or attempt:
+                    raise
+        catalog["relationship_coverage"]["evaluated_pairs"] += int(evaluated)
+        for relation, evidence in pending:
+            source, target = (
+                (left, right) if relation.source == "left" else (right, left)
+            )
+            catalog["relationships"].append(
+                {
+                    "kind": relation.kind,
+                    "source_document": source["document_id"],
+                    "target_document": target["document_id"],
+                    "explanation": relation.explanation,
+                    "certainty": relation.certainty,
+                    "evidence": evidence,
+                    "generation_id": catalog["generation_id"],
+                    "document_revision": source["document_revision"],
+                }
+            )
+    if catalog["relationship_coverage"]["context_exceeded_pairs"]:
+        catalog["warnings"].append(
+            "Some relationship comparisons exceeded context; their complete sources were not truncated."
+        )
+
+
+async def build_catalog(adapter, catalog, settings):
+    """Understand complete documents, then reconcile events and document links."""
+    mentions: list[dict[str, Any]] = []
+    windows = {}
+    for doc in catalog["documents"]:
+        catalog["build_stage"] = "metadata_extraction"
+        zone = doc["sidecar"].get("timezone") or settings.graph_source_timezone
+        evidence_windows = document_windows(doc["text"])
+        windows[doc["document_id"]] = evidence_windows
+        data = {
+            "document_text": doc["text"],
+            "sidecar": doc["sidecar"],
+            "evidence_windows": [
+                {"evidence_id": i, "quote": span["quote"]}
+                for i, span in enumerate(evidence_windows)
+            ],
+        }
+        instruction = (
+            "Read this COMPLETE document and create a distinctive index card: title, description, topics, entities, document_kind. "
+            "Extract explicitly supported publication metadata and bounded incident/development mentions. "
+            "Copy evidence_id fields from the provided evidence_windows, never start/end character offsets. "
+            f"Every evidence ID must be between 0 and {len(evidence_windows) - 1} inclusive. "
+            "Use null for publication_evidence_id when unsupported and omit unsupported mentions. "
+            "For each mention, evidence_id describes the incident; evidence_ids can add separate supporting headers/dates. "
+            "Do not turn broad topics into incidents. Retain release branch, jurisdiction, and location scope. "
+            "incident_date identifies the incident; observation_date describes a development. "
+            "Only extract valid_from/valid_until for explicitly established world-state intervals, never proposals. "
+            "Use ISO dates only if supported, otherwise null or empty. A retrospective publication is not a new incident. "
+            "Publication evidence must be a publication header, never a sidecar or event date."
+        )
+        cache_key = graph_identity(
+            settings, [{k: doc[k] for k in ("source", "text", "sidecar")}], [], 0
+        )
+        cache_path = settings.state / "document_cache" / (cache_key + ".json")
+        try:
+            for attempt in range(2):
+                catalog["build_stage"] = "metadata_extraction"
+                if attempt == 0 and cache_path.exists():
+                    extracted = DocumentExtraction.model_validate_json(
+                        cache_path.read_text(encoding="utf-8")
+                    )
+                else:
+                    repair = (
+                        " Your previous extraction selected a nonexistent evidence ID. "
+                        "Recheck publication_evidence_id, every mention evidence_id, and every additional evidence_ids entry. "
+                        "Return only IDs explicitly listed in evidence_windows; do not copy character offsets."
+                        if attempt
+                        else ""
+                    )
+                    extracted = await adapter.extract(
+                        DocumentExtraction, instruction + repair, data
+                    )
+                catalog["build_stage"] = "metadata_provenance"
+                # Validate the complete response before changing document metadata,
+                # appending mentions or caching anything from this attempt.
+                selectors = [
+                    ("publication_evidence_id", extracted.publication_evidence_id)
+                ]
+                for mention in extracted.mentions:
+                    selectors.append(("mention_evidence_id", mention.evidence_id))
+                    selectors.extend(
+                        ("mention_additional_evidence_id", value)
+                        for value in mention.evidence_ids
+                    )
+                try:
+                    for field, evidence_id in selectors:
+                        if evidence_id is not None:
+                            source_span(
+                                evidence_id,
+                                evidence_windows,
+                                {"text": doc["text"], "char_start": 0},
+                            )
+                    break
+                except TemporalModelError as error:
+                    error.diagnostics.update(
+                        {
+                            "document_id": doc["document_id"],
+                            "evidence_field": field,
+                            "attempt": attempt + 1,
+                        }
+                    )
+                    if error.code != "invalid_evidence_id" or attempt:
+                        raise
+        except TemporalModelError as error:
+            if error.code != "context_budget":
+                raise
+            doc["extraction_status"] = "context_exceeded"
+            catalog["warnings"].append(
+                "Document "
+                + doc["document_id"]
+                + " exceeds the complete-document extraction context; Qdrant remains available."
+            )
+            continue
+        catalog["build_stage"] = "metadata_provenance"
+        whole = {"text": doc["text"], "char_start": 0}
         if extracted.publication_evidence_id is not None:
             span = source_span(
-                extracted.publication_evidence_id, evidence_windows, chunk
+                extracted.publication_evidence_id, evidence_windows, whole
             )
-            span.validate_text(doc["text"])
             if doc["published_time"]["origin"] != "sidecar":
-                date = grounded_time(
-                    extracted.published_time, settings.graph_source_timezone, [span]
+                doc["published_time"] = grounded_time(
+                    extracted.published_time, zone, [span]
                 )
-                prior = doc["published_time"]
-                if (
-                    prior["precision"] == "unknown"
-                    or prior["original"] == date["original"]
-                ):
-                    doc["published_time"] = date
-                    doc["metadata_evidence"]["published_time"] = [span.model_dump()]
-                else:
-                    # Conflicting publication headers remain unknown.
-                    doc["published_time"] = TemporalValue().model_dump(mode="json")
+                doc["metadata_evidence"]["published_time"] = [span.model_dump()]
+        doc.update(
+            title=doc["title"] or extracted.title,
+            description=extracted.description,
+            topics=extracted.topics,
+            entities=extracted.entities,
+            extraction_status="ready",
+        )
+        if doc["document_kind"] == "other":
+            doc["document_kind"] = extracted.document_kind
         for mention in extracted.mentions:
-            span = source_span(mention.evidence_id, evidence_windows, chunk)
-            span.validate_text(doc["text"])
-            if any(
-                m["document_id"] == doc["document_id"]
-                and m["evidence"] == span.model_dump()
-                for m in mentions
-            ):
-                continue
+            span = source_span(mention.evidence_id, evidence_windows, whole)
+            supports = [
+                source_span(i, evidence_windows, whole)
+                for i in dict.fromkeys([mention.evidence_id, *mention.evidence_ids])
+            ]
+            supporting = [
+                c
+                for c in catalog["chunks"]
+                if c["source"] == doc["source"]
+                and any(
+                    c["char_start"] < support.end and c["char_end"] > support.start
+                    for support in supports
+                )
+            ]
+            if not supporting:
+                raise ValueError("Document mention has no retrieval evidence")
             mentions.append(
                 {
                     **mention.model_dump(),
                     "evidence": span.model_dump(),
+                    "evidences": [support.model_dump() for support in supports],
                     "mention_id": catalog["generation_id"] + ":" + uuid.uuid4().hex,
                     "document_id": doc["document_id"],
                     "document_revision": doc["document_revision"],
-                    "chunk_id": chunk["chunk_id"],
+                    "chunk_id": next(
+                        c["chunk_id"]
+                        for c in supporting
+                        if c["char_start"] < span.end and c["char_end"] > span.start
+                    ),
+                    "support_chunk_ids": [c["chunk_id"] for c in supporting],
                     "source": doc["source"],
-                    "event_time": grounded_time(
-                        mention.incident_date, settings.graph_source_timezone, [span]
-                    ),
-                    "valid_start": grounded_time(
-                        mention.valid_from, settings.graph_source_timezone, [span]
-                    ),
-                    "valid_end": grounded_time(
-                        mention.valid_until, settings.graph_source_timezone, [span]
-                    ),
+                    "event_time": grounded_time(mention.incident_date, zone, supports),
+                    "valid_start": grounded_time(mention.valid_from, zone, supports),
+                    "valid_end": grounded_time(mention.valid_until, zone, supports),
                     "observation_time": grounded_time(
-                        mention.observation_date, settings.graph_source_timezone, [span]
+                        mention.observation_date,
+                        zone,
+                        supports,
                     ),
                 }
             )
+        atomic_json(cache_path, extracted.model_dump(mode="json"))
     # Deterministic corpus-wide reconciliation, independent of filename ingestion
     # order. Graphiti Entity merges never authorize membership.
     representatives = {}
@@ -246,14 +494,49 @@ async def build_catalog(adapter, catalog, settings):
                 and left.lower != right.lower
             ):
                 continue
-            decision = await adapter.extract(
-                MatchDecision,
-                "Decide whether these source mentions describe the same specific incident or release. "
-                "A shared city, agency, topic, or publication date is insufficient. "
-                "Require positive identity evidence; otherwise uncertain. Return the supplied mention IDs verbatim to reference their validated source spans. "
-                "Retain scope and distinguish repeated incidents. Do not infer updates/corrections from sequence.",
-                {"left": mention, "right": other},
+            # Send validated source support once, without nested temporal evidence copies.
+            keys = (
+                "mention_id",
+                "document_id",
+                "description",
+                "kind",
+                "location",
+                "subject",
+                "scope",
+                "incident_date",
+                "observation_date",
+                "evidence",
+                "evidences",
             )
+            try:
+                decision = await adapter.extract(
+                    MatchDecision,
+                    "Decide whether these source mentions describe the same specific incident or release. "
+                    "A shared city, agency, topic, or publication date is insufficient. "
+                    "Require positive identity evidence; otherwise uncertain. Return the supplied mention IDs verbatim to reference their validated source spans. "
+                    "Retain scope and distinguish repeated incidents. Do not infer updates/corrections from sequence.",
+                    {
+                        side: {
+                            k: value[k]
+                            for k in keys
+                            if k in value
+                            and (k != "evidence" or "evidences" not in value)
+                        }
+                        for side, value in (("left", mention), ("right", other))
+                    },
+                )
+            except TemporalModelError as error:
+                if error.code != "context_budget":
+                    raise
+                catalog["event_matching_context_exceeded"] = (
+                    catalog.get("event_matching_context_exceeded", 0) + 1
+                )
+                decision = MatchDecision(
+                    decision="uncertain",
+                    left_mention_id=mention["mention_id"],
+                    right_mention_id=other["mention_id"],
+                    explanation="Comparison exceeds context; identity unresolved",
+                )
             if (
                 decision.left_mention_id != mention["mention_id"]
                 or decision.right_mention_id != other["mention_id"]
@@ -284,48 +567,33 @@ async def build_catalog(adapter, catalog, settings):
         mention["event_id"] = accepted
         mention["membership_support"] = membership_support
         catalog["mentions"].append(mention)
-    previous = {}
-    for chunk in catalog["chunks"]:
-        catalog["build_stage"] = "episode_ingestion"
-        doc = docs[chunk["source"]]
-        memberships = [
-            m["event_id"]
-            for m in catalog["mentions"]
-            if m["chunk_id"] == chunk["chunk_id"]
+    if catalog.get("event_matching_context_exceeded"):
+        catalog["warnings"].append(
+            "Some incident identity comparisons exceeded context; those memberships remain unresolved."
+        )
+    for doc in catalog["documents"]:
+        doc["events"] = [
+            m for m in catalog["mentions"] if m["document_id"] == doc["document_id"]
         ]
-        prior = list(
-            dict.fromkeys(e for event in memberships for e in previous.get(event, []))
-        )[-4:]
+    await build_relationships(adapter, catalog, windows)
+    for doc in catalog["documents"]:
+        if doc["extraction_status"] != "ready":
+            continue
+        catalog["build_stage"] = "document_registration"
         published = TemporalValue.model_validate(doc["published_time"])
         reference = published.lower or datetime.now(UTC)
-        episode = await adapter.add_episode(
-            chunk,
-            reference,
-            prior,
-            canonical(
-                {
-                    "source": doc["source"],
-                    "published_time": doc["published_time"],
-                    "title": doc["title"],
-                }
-            ),
-        )
-        if episode in catalog["episodes"]:
-            raise ValueError("Graph reused an episode ID within fresh generation")
+        episode = await adapter.add_episode(doc, reference, [], doc["source"])
         catalog["episodes"][episode] = {
             "generation_id": catalog["generation_id"],
             "document_id": doc["document_id"],
             "document_revision": doc["document_revision"],
-            "chunk_id": chunk["chunk_id"],
-            "text_hash": digest(chunk["text"]),
-            "char_start": chunk["char_start"],
-            "char_end": chunk["char_end"],
+            "chunk_ids": doc["final_chunks"],
+            "text_hash": digest(doc["text"]),
             "synthetic_reference": published.lower is None,
             "reference_time": reference.isoformat(),
         }
-        catalog["chunk_episodes"][chunk["chunk_id"]] = [episode]
-        for event in memberships:
-            previous.setdefault(event, []).append(episode)
+        for chunk_id in doc["final_chunks"]:
+            catalog["chunk_episodes"][chunk_id] = [episode]
     catalog["status"] = "ready"
     # A deliberately narrow explicit source-reference syntax. Sequence is never
     # promoted to a correction/update. Other prose remains original evidence.
@@ -344,9 +612,16 @@ async def build_catalog(adapter, catalog, settings):
                         "kind": "APP_" + match[1].upper(),
                         "source_document": doc["document_id"],
                         "target_document": by_source[target]["document_id"],
-                        "evidence": Span(
-                            start=match.start(), end=match.end(), quote=match[0]
-                        ).model_dump(),
+                        "evidence": [
+                            {
+                                "document_id": doc["document_id"],
+                                **Span(
+                                    start=match.start(), end=match.end(), quote=match[0]
+                                ).model_dump(),
+                            }
+                        ],
+                        "explanation": "Explicit source reference: " + match[1],
+                        "certainty": "accepted",
                         "generation_id": catalog["generation_id"],
                         "document_revision": doc["document_revision"],
                     }

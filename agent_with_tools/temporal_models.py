@@ -169,6 +169,11 @@ class MentionExtraction(EvidenceModel):
         ge=0,
         description="Index of an exact supporting span in evidence_windows; never calculate source offsets.",
     )
+    evidence_ids: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list,
+        max_length=8,
+        description="Additional supporting span IDs, e.g. a separate date/header. The primary evidence_id describes the incident.",
+    )
     valid_from: str | None = None
     valid_until: str | None = None
     assertion_kind: Literal["observation", "state", "proposed", "unknown"] = "unknown"
@@ -178,6 +183,53 @@ class WindowExtraction(EvidenceModel):
     published_time: str | None
     publication_evidence_id: int | None
     mentions: list[MentionExtraction] = Field(max_length=20)
+
+
+class DocumentExtraction(WindowExtraction):
+    """One complete source, independently of its retrieval chunks."""
+
+    title: str = Field(min_length=1, max_length=500)
+    description: str = Field(min_length=1, max_length=1000)
+    topics: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        max_length=20
+    )
+    entities: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        max_length=20
+    )
+    document_kind: Literal[
+        "report", "update", "retrospective", "release_note", "policy", "other"
+    ]
+
+
+RELATION_KINDS = {
+    "APP_RELATED_SUBJECT",
+    "APP_SAME_INCIDENT",
+    "APP_ELABORATES",
+    "APP_UPDATES",
+    "APP_CORRECTS",
+    "APP_CONTRADICTS",
+    "APP_SUMMARIZES",
+}
+
+
+class DocumentRelation(EvidenceModel):
+    kind: Literal[
+        "APP_RELATED_SUBJECT",
+        "APP_SAME_INCIDENT",
+        "APP_ELABORATES",
+        "APP_UPDATES",
+        "APP_CORRECTS",
+        "APP_CONTRADICTS",
+    ]
+    source: Literal["left", "right"]
+    certainty: Literal["accepted", "uncertain"]
+    explanation: str = Field(min_length=1, max_length=500)
+    left_evidence_id: int = Field(ge=0)
+    right_evidence_id: int = Field(ge=0)
+
+
+class RelationshipExtraction(EvidenceModel):
+    relationships: list[DocumentRelation] = Field(max_length=6)
 
 
 class MatchDecision(EvidenceModel):

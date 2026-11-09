@@ -4,13 +4,14 @@ A terminal knowledge assistant built with the **OpenAI Agents SDK**, local OpenA
 
 Local ingestion and retrieval use direct `@function_tool` tools. Optional Exa MCP provides web search and page fetching using the supplied `mcp.exa.json` configuration. Local article chat also works without web access.
 
-Experimental temporal retrieval adds optional Graphiti/FalkorDB event memberships,
-source-backed timelines, and publication cutoffs while retaining Qdrant and
-bilingual BM25. It defaults to **off**. See the [operations guide](docs/temporal_retrieval.md),
-[compatibility record](docs/temporal_compatibility.md), and
-[implementation plan and remaining gates](docs/temporal_retrieval_implementation_plan.md).
-The complete acceptance matrix and reviewed model-quality gates have not passed;
-do not treat this experimental implementation as a validated temporal system.
+The document graph adds an optional **book index** alongside unchanged Qdrant
+dense/BM25 chunks. Graphiti supplies structured LLM extraction from complete
+documents; the application owns FalkorDB document nodes and source-supported
+relationships. It does not use automatic Graphiti entities or episodic nodes.
+The feature defaults to **off**. See the [operations guide](docs/temporal_retrieval.md),
+[redesign plan](docs/temporal_retrieval_implementation_plan.md) and
+[earlier compatibility reports](docs/temporal_compatibility.md). Those historical
+reports do not validate the redesigned path or establish model answer quality.
 
 ## Quick start
 
@@ -43,18 +44,49 @@ Startup shows an index-preparation spinner before opening the chat prompt. Uncha
 
 ## Experimental temporal retrieval
 
-Temporal retrieval connects reports about the same incident and returns their
-original Qdrant passages. It distinguishes incident/observation dates from report
-publication dates and can restrict evidence to information available by a cutoff.
-The two additional conversational tools are `search_temporal_documents` and
-`get_event_timeline`. They share the existing execution limits and citation format.
+The graph discovers whole documents and explains their relationships; Qdrant
+continues to retrieve passages with the existing dense/BM25 ranking. Graphiti's
+structured client extracts each complete source with the configured local model.
+The application writes `AppDocument` nodes and supported relationships:
+`APP_RELATED_SUBJECT`, `SAME_INCIDENT`, `ELABORATES`, `UPDATES`, `CORRECTS` and
+`CONTRADICTS`. Edges carry source spans and certainty. There is no automatic
+Graphiti episode/entity ingestion. Chronology alone never creates semantic edges.
+See the [stored edge labels](docs/temporal_retrieval.md#browser-inspection) for the
+application prefixes used in FalkorDB.
 
-The implementation is experimental and defaults to `RAG_TEMPORAL_MODE=off`.
-Deterministic tests pass, but the real-model quality gates have not passed: a
-two-report smoke run retrieved one report, and the larger evaluation failed
-during event matching before publication. See the [measured results](docs/temporal_compatibility.md).
-Installation or a successful database connection does not establish extraction
-quality on your model or corpus.
+The new conversational tools are:
+
+```text
+search_document_graph(query, limit=4, offset=0, known_by=None)
+get_document_relationships(document_id, limit=8, offset=0, known_by=None)
+read_document(document_id, offset=0, max_chars=12000)
+```
+
+Use returned document IDs to inspect relationships, read original text or call
+`search_articles(query, limit=4, document_ids=[...])` within selected documents.
+Every chunk carries stable `document_id` and `document_revision`, including mode
+off. Reads page the immutable original source, not concatenated overlapping
+chunks. Legacy `search_temporal_documents` and `get_event_timeline` remain in
+enabled modes. All tools share existing execution/context limits and citations.
+
+Whole-document extraction is cached under `RAG_STATE_DIR/document_cache/` by
+source/text/sidecar and model/configuration/implementation identity. Matching uses
+metadata candidates: at most 12 shortlisted neighbors per document, with postings
+above 200 documents capped before scoring. Deduplicated pair coverage is
+nonexhaustive; an absent edge does not prove unrelatedness. Oversized pair comparisons
+are skipped and counted. See [actual limits](docs/temporal_retrieval.md#queries-and-limitations).
+
+A complete document exceeding the context estimator's budget (`context_budget`)
+is marked `context_exceeded` / unprocessed, with Qdrant chunks and original text
+still available. Oversized legacy incident matching instead stays unresolved with
+a warning, while oversized document relationship pairs are skipped/countable.
+Extraction never truncates or splits a complete source; long-document work is
+deferred. Graph pages allow 1–8 results (defaults: four documents/eight relations);
+reads allow 1–12,000 characters. These bounds do not imply exhaustive coverage.
+
+The feature remains experimental under `RAG_TEMPORAL_MODE=off` by default.
+Installation, deterministic tests or database readiness do not establish semantic
+extraction/relationship quality on your model and corpus.
 
 ### Run and check readiness
 
@@ -84,7 +116,8 @@ retain its volume when keeping indexed graph data.
 failure. `optional` lets ordinary Qdrant search continue with explicit temporal
 unavailability; unfiltered fallback leads cannot support a historical answer.
 `off` makes no Graphiti/FalkorDB connection and exposes only the ordinary local
-tools. See [.env.example](.env.example) and the [full configuration table](docs/temporal_retrieval.md#configuration).
+tools. A ready generation may include explicit `context_exceeded`/unprocessed
+sources; readiness does not mean exhaustive graph coverage. See [.env.example](.env.example) and the [full configuration table](docs/temporal_retrieval.md#configuration).
 
 If startup reports `TemporalModelError`, inspect the stage and generation journal
 named by the error. New journals include safe finish-reason and token-count
@@ -93,6 +126,38 @@ tokens can consume the graph output allowance before JSON is complete. See
 [ingestion troubleshooting](docs/temporal_retrieval.md#diagnose-an-ingestion-failure)
 before treating it as a graph-service problem. Failed required builds preserve
 the active manifest.
+
+### Known-working ingestion settings
+
+The following command completed a full ingestion of this repository's four
+articles with `qwen3.6-35B`, a configured `TOTAL_CONTEXT_LENGTH` of `262144`,
+and the local FalkorDB service. It produced four document nodes and two accepted
+relationships. Keep your existing `LLM_SERVER`, `LLM_API_KEY`, model and graph
+service settings; these command-scoped overrides do not change `.env`:
+
+```bash
+RAG_TEMPORAL_MODE=required \
+RAG_GRAPH_LLM_MAX_TOKENS=32768 \
+REASONING_EFFORT=low \
+RAG_GRAPH_LLM_TIMEOUT=600 \
+RAG_GRAPH_BUILD_TIMEOUT=7200 \
+uv run --extra temporal python -m agent_with_tools --ingest-only
+```
+
+`RAG_GRAPH_LLM_MAX_TOKENS=32768` reserves a larger response budget for full
+document extraction and metadata. Relationship matching uses a concise,
+schema-guided prompt and is internally capped at `4096` output tokens, even with
+the larger global setting. `REASONING_EFFORT=low` leaves more of the response
+budget available for valid structured output. The model server's context window
+must still fit each request's input plus its reserved output; this run used
+`TOTAL_CONTEXT_LENGTH=262144`. The `600` second request timeout and `7200`
+second build deadline allow time for local model inference across the corpus.
+
+These settings worked for that model and corpus; they are not a guarantee for a
+different model server, context configuration or larger article set. On a new
+machine, verify the model endpoint and context window, start FalkorDB, then run
+this command. If a stage fails, the startup error identifies the build journal
+to inspect. A successful graph can be visualized using the instructions below.
 
 Publication dates are important for historical queries. You can add an optional
 `articles/report.md.meta.json` beside `articles/report.md`:
@@ -109,7 +174,8 @@ Sidecars do not change article text or citation line numbers. Invalid sidecars
 fail enabled startup; unknown publication dates are excluded by `known_by`.
 Date-only cutoffs include the whole configured local day. Event-time windows,
 state applicability (`valid_at`) and publication availability (`known_by`) are
-separate constraints; see [query semantics](docs/temporal_retrieval.md#queries-and-limitations).
+separate constraints. Dates attach to scoped mentions rather than one date for
+an entire document; see [query semantics](docs/temporal_retrieval.md#queries-and-limitations).
 
 In chat, try questions grounded in your indexed corpus:
 
@@ -120,8 +186,10 @@ In chat, try questions grounded in your indexed corpus:
 
 These are chat prompts, not terminal commands. With `--verbose`, check which
 temporal tool actually ran, its warnings and returned citations. The model must
-use returned event/chunk IDs; it should disambiguate separate incidents and
-follow timeline cursors when results are truncated. “Latest” refers to indexed
+use returned document/event/chunk IDs, inspect support/certainty, disambiguate
+separate incidents and follow document pages or timeline cursors. `known_by`
+filters discovery/relationships and retained temporal tools; `read_document` and
+ordinary chunk search do not apply the cutoff themselves. “Latest” refers to indexed
 observations, not verified current external reality.
 
 ### Test and evaluate
@@ -142,15 +210,16 @@ uv run --extra temporal python -m evaluations.temporal.smoke --documents 4 --out
 uv run --extra temporal python -m evaluations.temporal.evaluate --output /tmp/temporal-evaluation.json
 ```
 
-The default suite uses deterministic graph/model fixtures and skips the real
-database test unless explicitly enabled. The latest full suite ran 67 tests:
-66 passed and one database test was skipped. Both static checks passed; an
-earlier explicit real-database run passed too. Model runners use temporary
-articles/state and unique graphs, retain graphs for inspection, and record
-failures in their JSON reports. The frozen evaluation has 24 synthetic documents
-and 36 questions; its labels still require human review. These retrieval checks
-do not prove final-answer accuracy. Custom model-runner ports require explicit
-`--host`/`--port`; see [validation details](docs/temporal_retrieval.md#validation-and-model-evaluation).
+These are validation entry points, not checks run for this documentation update.
+The default suite uses deterministic graph/model fixtures and skips the live
+database check unless opted in. Model runners use temporary articles/state and
+unique graphs, retain graphs for inspection and record failures in JSON reports.
+The frozen evaluation has 24 synthetic documents and 36 questions with labels
+still requiring human review. Earlier reports predate this redesign; the runners
+must cover its tools/schema, cache, coverage and migration to validate it.
+Retrieval metrics do not prove final-answer accuracy or Cloud delivery. Custom
+runner ports require `--host`/`--port`; see
+[validation details](docs/temporal_retrieval.md#validation-and-model-evaluation).
 
 ### Visualize the published graph
 
@@ -171,28 +240,29 @@ PY
 ```
 
 Open `http://127.0.0.1:3000`, connect Browser to the local FalkorDB service if
-prompted, and select that exact graph name. Run this read-only query to display
-documents, accepted event anchors, and their membership edges on the graph canvas:
+prompted, and select that exact graph name. Display document relationships on
+the canvas with this read-only query (stored application labels):
 
 ```cypher
-MATCH (d:AppDocument)-[r:APP_DESCRIBES]->(e:AppEvent)
-RETURN d, r, e LIMIT 50
+MATCH (d:AppDocument)-[r]->(other:AppDocument)
+WHERE type(r) IN ['APP_RELATED_SUBJECT', 'APP_SAME_INCIDENT', 'APP_ELABORATES',
+                 'APP_UPDATES', 'APP_CORRECTS', 'APP_CONTRADICTS']
+RETURN d, r, other LIMIT 50
 ```
 
-To visualize document-to-source-episode provenance:
+Include isolated/unprocessed documents by querying nodes directly:
 
 ```cypher
-MATCH (d:AppDocument)-[r:APP_HAS_EPISODE]->(p:Episodic)
-RETURN d, r, p LIMIT 50
+MATCH (d:AppDocument) RETURN d LIMIT 50
 ```
 
-Inspect node/edge properties for source names, chunk IDs and supporting spans.
-Browser's canvas shows relationships; scalar projections produce tables.
-See [Browser UI documentation](https://docs.falkordb.com/browser/ui) and the
-[inspection queries](docs/temporal_retrieval.md#browser-inspection).
-Dates and filtered timelines are returned by the application tools/catalog;
-Browser is not a timeline UI and does not apply `known_by` automatically.
-Never select an old graph as a substitute when the active manifest says unavailable.
+Inspect source/revision/extraction status and relationship `evidence`/`certainty`.
+These queries have not been live-tested by this documentation change. See the
+[inspection queries](docs/temporal_retrieval.md#browser-inspection) for support
+fields and legacy compatibility edges. Browser is a relationship view, not a
+timeline UI; it does not apply `known_by`. Publication sorting does not establish
+updates, corrections or contradictions. Never select an old graph as a substitute
+when the active manifest is unavailable.
 
 ## Chat and conversation history
 
@@ -222,16 +292,18 @@ Startup
   -> KnowledgeStore in the CLI process
   -> invoke ingest_articles @function_tool directly, under application control
   -> discover, chunk, embed, and stage Qdrant
-  -> when enabled, extract with the local model and prepare a matched graph/catalog
+  -> when enabled, reuse/extract complete documents via Graphiti structured client
+  -> bounded matching -> app-owned FalkorDB document graph/catalog
   -> verify and atomically publish the coherent snapshot
 
 Conversation
   question + SQLiteSession history
     -> Agents SDK loop + local chat model
-    -> direct search_articles / read_article_chunk tools
+    -> search_articles (optional document_ids) / read_article_chunk tools
     -> Qdrant evidence with filenames, line ranges, and chunk IDs
     -> further searches/reads or a source-referenced answer
-    -> optional temporal search/timeline -> accepted event links -> original Qdrant evidence
+    -> optional document discovery / relationships -> original document reads
+    -> filtered Qdrant passages or retained event search/timeline evidence
 
 Optional web research
   Agents SDK -> Exa MCP -> web search / page fetching -> URL-cited answer
@@ -243,7 +315,8 @@ The program always invokes the ingestion tool before creating the chat agent.
 The LLM receives the local search/read tools, temporal tools when enabled, and
 configured MCP tools; it cannot rebuild the corpus during a conversation.
 Chunking and embedding are internal ingestion steps. Enabled temporal preparation
-also calls the local model internally for extraction and event matching.
+also calls the local model internally for complete-document extraction and bounded
+relationship matching. Its cache does not change passage chunking.
 
 Articles are split into overlapping character windows, preferring paragraph/line/word boundaries. Defaults: 1,000 characters with 200 characters of overlap. Source offsets and line ranges are preserved. Local dense embeddings are requested in batches; The bilingual BM25 adapter segments Thai with PyThaiNLP `newmm`, preserves identifiers, and retains English Snowball stemming, with Qdrant computing IDF. Original text goes unchanged to the embedding model.
 
@@ -255,7 +328,11 @@ A fingerprint covers article contents and relevant indexing settings. If unchang
 
 ### Retrieval and agent loop
 
-`search_articles(query, limit=4)` performs both dense and BM25 searches, with 40 candidates per branch and Qdrant reciprocal rank fusion (RRF). It returns 1–8 full chunks. `read_article_chunk(chunk_id, neighbors=1)` reads a known chunk with up to two adjacent chunks on each side. Keyword-only matches remain eligible even when dense search finds other documents.
+`search_articles(query, limit=4, document_ids=None)` performs both dense and BM25 searches, with 40 candidates per branch and Qdrant reciprocal rank fusion (RRF). It returns 1–8 full chunks. `read_article_chunk(chunk_id, neighbors=1)` reads a known chunk with up to two adjacent chunks on each side. Keyword-only matches remain eligible even when dense search finds other documents.
+An optional list of at most 100 `document_ids` restricts both branches before
+ranking/limiting; omitted means corpus-wide search. Results identify document ID
+and revision. In enabled modes, `read_document` pages up to 12,000 original source
+characters with citation locations and `next_offset`.
 
 The model may search again or inspect surrounding evidence. Defaults cap each terminal turn at eight model invocations, ten tool executions, and 180 seconds. Results contain source metadata for citations; RRF scores are rankings, not confidence probabilities. Answer grounding and citation formatting still depend on the model and require evaluation.
 
@@ -403,8 +480,9 @@ agent_with_tools/
   documents.py         immutable source catalogs, sidecars, provenance validation
   temporal_models.py   validated source spans, dates, extraction contracts
   temporal.py          lazy Graphiti/FalkorDB adapter and explicit local clients
-  temporal_ingestion.py metadata extraction, event matching, graph generations
-  temporal_retrieval.py bounded source-backed temporal search and timelines
+  temporal_ingestion.py full-document extraction/cache, bounded matching, generations
+  temporal_retrieval.py retained source-backed event search and timelines
+  document_retrieval.py document cards, one-hop relationships, original source pages
   temporal_admin.py    explicit ownership-checked orphan cleanup
   logging_config.py    concise JSONL summaries and console/Bangkok formatting
   observability.py     optional Langfuse tracing, masking, and export lifecycle
@@ -426,9 +504,12 @@ Local state: `.rag/qdrant/` contains embedded Qdrant persistence; `.rag/index.js
 
 Enabled temporal state also includes `.rag/workspace.json`, checksummed source
 catalogs/build journals under `.rag/generations/`, and `.rag/previous-index.json`.
-Graph data lives in the Compose volume. Graph-only implementation/schema changes,
-including the recent lint/type fixes, invalidate graph reuse and may trigger
-extraction at next enabled startup while reusing unchanged Qdrant chunks.
+Graph data lives in the Compose volume. The redesign bumps graph/catalog schema to 2 and rebuilds old entity/episode
+generations in a new owned graph before publication. Old Qdrant payloads without
+`document_id`/`document_revision` require one staged rebuild, including mode off.
+Later graph-only changes can reuse compatible Qdrant and valid extraction cache
+entries under `.rag/document_cache/`. Failed rebuilds preserve working snapshots.
+This documentation work did not migrate the user's live state.
 
 ## Tests and current limits
 
@@ -455,3 +536,31 @@ an index rebuild on startup. The new default therefore rebuilds an existing lega
 index on the next start. Failed rebuilds preserve the published snapshot. To retain
 the previous analyzer, set `RAG_BM25_MODE=legacy`. The local `.env` is not modified.
 PyThaiNLP data defaults to the model cache (or respects `PYTHAINLP_DATA` if set).
+
+
+Relationship evidence IDs are explicit zero-based selectors, separate from source
+character offsets. An invalid selector triggers one relationship-pair retry; the
+pair is added only after all its spans validate. Repeated invalid selectors fail
+with `error_code: invalid_evidence_id`; journal `model_diagnostics` identifies the
+document pair, selected ID, available span count and attempt, without source text.
+Keep the existing state and rerun ingestion after correcting the model/application;
+no index or graph-volume deletion is needed.
+
+
+Document metadata extraction also supplies explicit bounded evidence IDs and
+retries invalid publication, mention or additional support selectors once.
+All selectors, including cached extraction, validate before document metadata or
+mentions are applied or cached. Persistent failures identify `metadata_provenance`
+and include `document_id`, `evidence_field`, selected ID, span count and attempt
+in safe journal diagnostics. IDs must never be interpreted as character offsets.
+
+The LLM evidence list contains only explicit selector IDs and quotes. Source
+character offsets remain application-owned and are never presented as candidate
+selector values.
+
+
+Local structured extraction includes the JSON schema explicitly in the system
+prompt as well as the API response format, because native schema hints alone may
+not reliably guide every local server. Incident identity decisions reserve at
+most 4,096 output tokens; document extraction retains the configured graph budget.
+The HTTP boundary respects this per-call cap. Truncated output remains rejected.

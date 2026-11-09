@@ -186,7 +186,8 @@ class TemporalRetrieval:
             event_id
             and seed
             and not any(
-                m["chunk_id"] == seed and m["event_id"] == event_id
+                seed in m.get("support_chunk_ids", [m["chunk_id"]])
+                and m["event_id"] == event_id
                 for m in catalog["mentions"]
             )
         ):
@@ -294,14 +295,22 @@ class TemporalRetrieval:
                 selected_events = (
                     {event_id}
                     if event_id
-                    else {m["event_id"] for m in visible if m["chunk_id"] == seed}
+                    else {
+                        m["event_id"]
+                        for m in visible
+                        if seed in m.get("support_chunk_ids", [m["chunk_id"]])
+                    }
                     if seed
                     else set()
                 )
                 if not event_id and not seed:
                     # Temporal visibility is applied before Qdrant candidate limits.
                     admissible_chunks = list(
-                        dict.fromkeys(m["chunk_id"] for m in visible)
+                        dict.fromkeys(
+                            c
+                            for m in visible
+                            for c in m.get("support_chunk_ids", [m["chunk_id"]])
+                        )
                     )
                     if admissible_chunks:
                         result = await self.store.search(
@@ -311,7 +320,9 @@ class TemporalRetrieval:
                         ranked_ids = [c["chunk_id"] for c in result["chunks"]]
                         top_seed = ranked_ids[0] if ranked_ids else None
                         selected_events.update(
-                            m["event_id"] for m in visible if m["chunk_id"] == top_seed
+                            m["event_id"]
+                            for m in visible
+                            if top_seed in m.get("support_chunk_ids", [m["chunk_id"]])
                         )
                         if result["status"] == "degraded":
                             response["warnings"].append(result["warning"])
@@ -326,12 +337,18 @@ class TemporalRetrieval:
                                 "Unmapped graph supports were withheld; source coverage may be incomplete."
                             )
                         ids = {
-                            catalog["episodes"][e]["chunk_id"]
+                            chunk_id
                             for e in episodes
                             if e in catalog["episodes"]
+                            for chunk_id in catalog["episodes"][e]["chunk_ids"]
                         }
                         discovered_events = {
-                            m["event_id"] for m in visible if m["chunk_id"] in ids
+                            m["event_id"]
+                            for m in visible
+                            if any(
+                                c in ids
+                                for c in m.get("support_chunk_ids", [m["chunk_id"]])
+                            )
                         }
                         if not selected_events and len(discovered_events) == 1:
                             selected_events = discovered_events
@@ -374,6 +391,21 @@ class TemporalRetrieval:
                         m["evidence"]["start"],
                     )
 
+                # Prefer the supporting passage that matched the question, including later chunks.
+                eligible = [
+                    m
+                    | {
+                        "chunk_id": next(
+                            (
+                                c
+                                for c in ranked_ids
+                                if c in m.get("support_chunk_ids", [m["chunk_id"]])
+                            ),
+                            m["chunk_id"],
+                        )
+                    }
+                    for m in eligible
+                ]
                 eligible.sort(key=key)
                 if view == "latest":
                     # Publication alone cannot promote retrospective observations.
@@ -453,9 +485,34 @@ class TemporalRetrieval:
                             "observation_time",
                         )
                     }
-                    entry["published_time"] = docs[mention["document_id"]][
-                        "published_time"
+                    entry["document_id"] = mention["document_id"]
+                    entry["document_revision"] = mention["document_revision"]
+                    support_ids = mention.get(
+                        "support_chunk_ids", [mention["chunk_id"]]
+                    )
+                    entry["support_chunk_ids"] = list(
+                        dict.fromkeys([mention["chunk_id"], *support_ids])
+                    )[:8]
+                    entry["support_chunk_ids_total"] = len(support_ids)
+                    entry["support_chunk_ids_truncated"] = len(support_ids) > 8
+                    entry["evidence_requires_document_read"] = len(support_ids) > 1
+                    entry["support_offsets"] = [
+                        {k: span[k] for k in ("start", "end")}
+                        for span in mention.get("evidences", [mention["evidence"]])
                     ]
+                    # Full-document support quotes can dwarf a timeline page.
+                    # Keep exact dates/provenance and offsets; originals remain readable by document ID.
+                    for name in ("event_time", "observation_time"):
+                        entry[name] = {
+                            k: v for k, v in entry[name].items() if k != "evidence"
+                        }
+                    entry["published_time"] = {
+                        k: v
+                        for k, v in docs[mention["document_id"]][
+                            "published_time"
+                        ].items()
+                        if k != "evidence"
+                    }
                     entry["document_kind"] = docs[mention["document_id"]][
                         "document_kind"
                     ]
@@ -491,7 +548,8 @@ class TemporalRetrieval:
                         break
                 for link in catalog.get("relationships", [])[:20]:
                     if (
-                        link["source_document"] not in visible_docs
+                        link["certainty"] != "accepted"
+                        or link["source_document"] not in visible_docs
                         or link["target_document"] not in visible_docs
                     ):
                         continue
@@ -500,8 +558,12 @@ class TemporalRetrieval:
                             c
                             for c in response["chunks"]
                             if c["source"] == docs[link["source_document"]]["source"]
-                            and c["char_start"] <= link["evidence"]["start"]
-                            and c["char_end"] >= link["evidence"]["end"]
+                            and any(
+                                evidence["document_id"] == link["source_document"]
+                                and c["char_start"] < evidence["end"]
+                                and c["char_end"] > evidence["start"]
+                                for evidence in link["evidence"]
+                            )
                         ),
                         None,
                     )
