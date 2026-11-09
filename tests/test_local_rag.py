@@ -373,6 +373,9 @@ class CliIntegrationTests(unittest.TestCase):
                     RAG_ARTICLES_DIR=str(articles),
                     RAG_LLM_MODEL="gemma4",
                     RAG_EMBEDDING_MODEL="embeddinggemma",
+                    # Baseline CLI fixtures must not inherit real graph/tracing services.
+                    RAG_TEMPORAL_MODE="off",
+                    LANGFUSE_ENABLED="false",
                     REASONING_EFFORT="low",
                     TOTAL_CONTEXT_LENGTH="32768",
                     OUTPUT_TOKENS_PER_TURN="2000",

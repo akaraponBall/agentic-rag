@@ -4,6 +4,14 @@ A terminal knowledge assistant built with the **OpenAI Agents SDK**, local OpenA
 
 Local ingestion and retrieval use direct `@function_tool` tools. Optional Exa MCP provides web search and page fetching using the supplied `mcp.exa.json` configuration. Local article chat also works without web access.
 
+Experimental temporal retrieval adds optional Graphiti/FalkorDB event memberships,
+source-backed timelines, and publication cutoffs while retaining Qdrant and
+bilingual BM25. It defaults to **off**. See the [operations guide](docs/temporal_retrieval.md),
+[compatibility record](docs/temporal_compatibility.md), and
+[implementation plan and remaining gates](docs/temporal_retrieval_implementation_plan.md).
+The complete acceptance matrix and reviewed model-quality gates have not passed;
+do not treat this experimental implementation as a validated temporal system.
+
 ## Quick start
 
 Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), and a running OpenAI-compatible model server. The CLI terminal reader supports Linux, macOS, and WSL. Your chat model/server must support **tool calling**, not just text generation.
@@ -31,7 +39,160 @@ Put UTF-8 `.md`, `.markdown`, or `.txt` files in `articles/`, including subdirec
 uv run python -m agent_with_tools
 ```
 
-Startup shows an index-preparation spinner before opening the chat prompt. Unchanged articles reuse the saved index. No Docker, Qdrant HTTP service, hosted OpenAI model, or GUI is needed. FastEmbed downloads small BM25 language resources on first use; subsequent runs use its local cache.
+Startup shows an index-preparation spinner before opening the chat prompt. Unchanged articles reuse the saved index. With temporal mode off, no Docker, Qdrant HTTP service, hosted OpenAI model, or GUI is needed. FastEmbed downloads small BM25 language resources on first use; subsequent runs use its local cache.
+
+## Experimental temporal retrieval
+
+Temporal retrieval connects reports about the same incident and returns their
+original Qdrant passages. It distinguishes incident/observation dates from report
+publication dates and can restrict evidence to information available by a cutoff.
+The two additional conversational tools are `search_temporal_documents` and
+`get_event_timeline`. They share the existing execution limits and citation format.
+
+The implementation is experimental and defaults to `RAG_TEMPORAL_MODE=off`.
+Deterministic tests pass, but the real-model quality gates have not passed: a
+two-report smoke run retrieved one report, and the larger evaluation failed
+during event matching before publication. See the [measured results](docs/temporal_compatibility.md).
+Installation or a successful database connection does not establish extraction
+quality on your model or corpus.
+
+### Run and check readiness
+
+Keep your existing model endpoint settings and source articles. In addition to
+tool calling, the chat endpoint must support the configured structured-output
+format (`json_schema` by default, or explicitly `json_object`). Docker must be
+running; on WSL, enable Docker Desktop integration for the distro.
+
+```bash
+uv sync --locked --extra temporal
+docker compose -f compose.temporal.yaml up -d
+docker compose -f compose.temporal.yaml ps
+
+# Prepare the corpus first; fail visibly if temporal preparation fails.
+RAG_TEMPORAL_MODE=required uv run --extra temporal python -m agent_with_tools --ingest-only
+
+# Start chat using the same temporal mode and state directory.
+RAG_TEMPORAL_MODE=required uv run --extra temporal python -m agent_with_tools --verbose
+```
+
+The CLI does not start Docker. Compose pins FalkorDB 4.22.2 and its image digest,
+uses a persistent AOF volume, and binds Redis to `127.0.0.1:6379` and Browser to
+`127.0.0.1:3000`. Stop it with `docker compose -f compose.temporal.yaml stop`;
+retain its volume when keeping indexed graph data.
+
+`required` preserves the published snapshot and fails startup on graph/extraction
+failure. `optional` lets ordinary Qdrant search continue with explicit temporal
+unavailability; unfiltered fallback leads cannot support a historical answer.
+`off` makes no Graphiti/FalkorDB connection and exposes only the ordinary local
+tools. See [.env.example](.env.example) and the [full configuration table](docs/temporal_retrieval.md#configuration).
+
+If startup reports `TemporalModelError`, inspect the stage and generation journal
+named by the error. New journals include safe finish-reason and token-count
+diagnostics. `finish_reason=length` means model output truncation; reasoning
+tokens can consume the graph output allowance before JSON is complete. See
+[ingestion troubleshooting](docs/temporal_retrieval.md#diagnose-an-ingestion-failure)
+before treating it as a graph-service problem. Failed required builds preserve
+the active manifest.
+
+Publication dates are important for historical queries. You can add an optional
+`articles/report.md.meta.json` beside `articles/report.md`:
+
+```json
+{
+  "published_time": "2026-09-02",
+  "timezone": "Asia/Bangkok",
+  "document_kind": "update"
+}
+```
+
+Sidecars do not change article text or citation line numbers. Invalid sidecars
+fail enabled startup; unknown publication dates are excluded by `known_by`.
+Date-only cutoffs include the whole configured local day. Event-time windows,
+state applicability (`valid_at`) and publication availability (`known_by`) are
+separate constraints; see [query semantics](docs/temporal_retrieval.md#queries-and-limitations).
+
+In chat, try questions grounded in your indexed corpus:
+
+- “Find the September River District flood and show its reporting timeline.”
+- “For that same incident, use only reports available by September 3, 2026.”
+- “Compare the original estimate with the later correction and cite both.”
+- “What is the latest development in indexed sources? Distinguish event and publication dates.”
+
+These are chat prompts, not terminal commands. With `--verbose`, check which
+temporal tool actually ran, its warnings and returned citations. The model must
+use returned event/chunk IDs; it should disambiguate separate incidents and
+follow timeline cursors when results are truncated. “Latest” refers to indexed
+observations, not verified current external reality.
+
+### Test and evaluate
+
+After installing the temporal extra, run these from the repository root. Ruff
+and ty must be installed as development tools; neither needs a model or service.
+
+```bash
+ruff check agent_with_tools evaluations/temporal tests/test_temporal*.py
+ty check agent_with_tools evaluations/temporal tests/test_temporal*.py
+RAG_TEMPORAL_MODE=off uv run --extra temporal python -m unittest discover -s tests -v
+
+# Requires the running Compose service; makes no model requests.
+RAG_RUN_FALKORDB_TESTS=1 FALKORDB_PORT=6379 uv run --extra temporal python -m unittest tests.test_temporal_integration -v
+
+# Requires both FalkorDB and your configured local models.
+uv run --extra temporal python -m evaluations.temporal.smoke --documents 4 --output /tmp/temporal-smoke.json
+uv run --extra temporal python -m evaluations.temporal.evaluate --output /tmp/temporal-evaluation.json
+```
+
+The default suite uses deterministic graph/model fixtures and skips the real
+database test unless explicitly enabled. The latest full suite ran 67 tests:
+66 passed and one database test was skipped. Both static checks passed; an
+earlier explicit real-database run passed too. Model runners use temporary
+articles/state and unique graphs, retain graphs for inspection, and record
+failures in their JSON reports. The frozen evaluation has 24 synthetic documents
+and 36 questions; its labels still require human review. These retrieval checks
+do not prove final-answer accuracy. Custom model-runner ports require explicit
+`--host`/`--port`; see [validation details](docs/temporal_retrieval.md#validation-and-model-evaluation).
+
+### Visualize the published graph
+
+After a successful enabled ingestion, print the active graph name without opening
+another embedded Qdrant client. This respects a custom `RAG_STATE_DIR` in `.env`:
+
+```bash
+uv run --extra temporal python - <<'PY'
+import json
+from agent_with_tools.config import Settings
+
+state = Settings.load().state
+temporal = json.loads((state / "index.json").read_text()).get("temporal", {})
+if temporal.get("status") != "ready":
+    raise SystemExit("No ready temporal graph is published; inspect startup diagnostics.")
+print(temporal["graph_name"])
+PY
+```
+
+Open `http://127.0.0.1:3000`, connect Browser to the local FalkorDB service if
+prompted, and select that exact graph name. Run this read-only query to display
+documents, accepted event anchors, and their membership edges on the graph canvas:
+
+```cypher
+MATCH (d:AppDocument)-[r:APP_DESCRIBES]->(e:AppEvent)
+RETURN d, r, e LIMIT 50
+```
+
+To visualize document-to-source-episode provenance:
+
+```cypher
+MATCH (d:AppDocument)-[r:APP_HAS_EPISODE]->(p:Episodic)
+RETURN d, r, p LIMIT 50
+```
+
+Inspect node/edge properties for source names, chunk IDs and supporting spans.
+Browser's canvas shows relationships; scalar projections produce tables.
+See [Browser UI documentation](https://docs.falkordb.com/browser/ui) and the
+[inspection queries](docs/temporal_retrieval.md#browser-inspection).
+Dates and filtered timelines are returned by the application tools/catalog;
+Browser is not a timeline UI and does not apply `known_by` automatically.
+Never select an old graph as a substitute when the active manifest says unavailable.
 
 ## Chat and conversation history
 
@@ -59,8 +220,10 @@ Memory lives in `.rag/conversations.sqlite3`; it is application-managed `SQLiteS
 ```text
 Startup
   -> KnowledgeStore in the CLI process
-  -> invoke ingest_articles @function_tool directly, without an LLM
-  -> discover, chunk, embed, and publish a Qdrant snapshot
+  -> invoke ingest_articles @function_tool directly, under application control
+  -> discover, chunk, embed, and stage Qdrant
+  -> when enabled, extract with the local model and prepare a matched graph/catalog
+  -> verify and atomically publish the coherent snapshot
 
 Conversation
   question + SQLiteSession history
@@ -68,6 +231,7 @@ Conversation
     -> direct search_articles / read_article_chunk tools
     -> Qdrant evidence with filenames, line ranges, and chunk IDs
     -> further searches/reads or a source-referenced answer
+    -> optional temporal search/timeline -> accepted event links -> original Qdrant evidence
 
 Optional web research
   Agents SDK -> Exa MCP -> web search / page fetching -> URL-cited answer
@@ -75,7 +239,11 @@ Optional web research
 
 ### Ingestion
 
-The program always invokes the ingestion tool before creating the chat agent. The LLM receives the local search/read tools and any configured MCP tools; it cannot rebuild the corpus during a conversation. Chunking and embedding are internal ingestion steps, rather than extra tools the model must coordinate.
+The program always invokes the ingestion tool before creating the chat agent.
+The LLM receives the local search/read tools, temporal tools when enabled, and
+configured MCP tools; it cannot rebuild the corpus during a conversation.
+Chunking and embedding are internal ingestion steps. Enabled temporal preparation
+also calls the local model internally for extraction and event matching.
 
 Articles are split into overlapping character windows, preferring paragraph/line/word boundaries. Defaults: 1,000 characters with 200 characters of overlap. Source offsets and line ranges are preserved. Local dense embeddings are requested in batches; The bilingual BM25 adapter segments Thai with PyThaiNLP `newmm`, preserves identifiers, and retains English Snowball stemming, with Qdrant computing IDF. Original text goes unchanged to the embedding model.
 
@@ -162,6 +330,13 @@ To move to self-hosting later, change `LANGFUSE_BASE_URL` and the project keys. 
 | `OUTPUT_TOKENS_PER_TURN` | `2000` | Per-call completion limit |
 | `TOOL_RETRIES_PER_TURN` | `8` | Maximum model invocations per terminal turn |
 | `TURN_TIMEOUT` | `180` | Turn deadline in seconds |
+| `RAG_TEMPORAL_MODE` | `off` | `off`, `optional`, `required`; see [temporal setup](#experimental-temporal-retrieval) |
+| `FALKORDB_HOST` / `FALKORDB_PORT` | `127.0.0.1` / `6379` | Optional temporal graph service |
+| `RAG_GRAPH_STRUCTURED_OUTPUT` | `json_schema` | Graph extraction format; explicit `json_object` also supported |
+| `RAG_GRAPH_LLM_MAX_TOKENS` / `RAG_GRAPH_LLM_TIMEOUT` | `4096` / `60` | Separate graph output budget and per-request timeout |
+| `RAG_GRAPH_BUILD_TIMEOUT` / `RAG_GRAPH_QUERY_TIMEOUT` | `1800` / `5` | Whole graph build / per-retrieval graph deadline, seconds |
+| `RAG_GRAPH_SOURCE_TIMEZONE` | `Asia/Bangkok` | Local calendar-day interpretation |
+| `RAG_GRAPH_DEPLOYMENT_REVISION` | unset | Force graph rebuilding when weights change under a model name |
 | `LANGFUSE_ENABLED` | `auto` | Enable with both keys present; `true` requires keys, `false` disables tracing |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | Unset | Langfuse project credentials, separate from model credentials |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Langfuse project region or self-hosted endpoint |
@@ -225,6 +400,12 @@ agent_with_tools/
   cli.py               terminal, SDK loop, history, diagnostics, lifecycle
   tools.py             direct @function_tool definitions
   store.py             chunking, embedding, ingestion, Qdrant retrieval
+  documents.py         immutable source catalogs, sidecars, provenance validation
+  temporal_models.py   validated source spans, dates, extraction contracts
+  temporal.py          lazy Graphiti/FalkorDB adapter and explicit local clients
+  temporal_ingestion.py metadata extraction, event matching, graph generations
+  temporal_retrieval.py bounded source-backed temporal search and timelines
+  temporal_admin.py    explicit ownership-checked orphan cleanup
   logging_config.py    concise JSONL summaries and console/Bangkok formatting
   observability.py     optional Langfuse tracing, masking, and export lifecycle
   terminal.py          Rich rendering and prompt_toolkit input/history
@@ -236,10 +417,18 @@ articles/              source articles
 mcp.exa.json           keyless Exa web search/fetch configuration
 notebooks/             earlier RAG experiments
 tests/                 retrieval, logging, SDK, lifecycle, and MCP-extension tests
+evaluations/temporal/   synthetic temporal corpus, model runners, measured reports
+compose.temporal.yaml  opt-in FalkorDB/Browser service and persistent volume
 docs/                  implementation and professional-project design notes
 ```
 
 Local state: `.rag/qdrant/` contains embedded Qdrant persistence; `.rag/index.json` identifies the published snapshot; `.rag/conversations.sqlite3` contains conversation history. Only one CLI can open a given embedded Qdrant directory at a time. Use another state directory for independent experiments or a standalone Qdrant server for shared concurrency. Do not delete a lock file to bypass a running instance.
+
+Enabled temporal state also includes `.rag/workspace.json`, checksummed source
+catalogs/build journals under `.rag/generations/`, and `.rag/previous-index.json`.
+Graph data lives in the Compose volume. Graph-only implementation/schema changes,
+including the recent lint/type fixes, invalidate graph reuse and may trigger
+extraction at next enabled startup while reusing unchanged Qdrant chunks.
 
 ## Tests and current limits
 

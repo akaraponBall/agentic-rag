@@ -1,0 +1,2112 @@
+{
+  "legacy": {
+    "identity": {
+      "mode": "legacy",
+      "policy": "fastembed-default",
+      "fastembed": "0.9.1",
+      "pythainlp": null,
+      "language": "english",
+      "unicode": "16.0.0",
+      "dictionary_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "summary": {
+      "thai": {
+        "count": 17,
+        "mrr_at_8": 0.8823529411764706,
+        "recall_at_1": 0.8235294117647058,
+        "recall_at_4": 0.9411764705882353,
+        "empty_result_rate": 0.058823529411764705
+      },
+      "answerable": {
+        "count": 36,
+        "mrr_at_8": 0.9444444444444444,
+        "recall_at_1": 0.9166666666666666,
+        "recall_at_4": 0.9722222222222222,
+        "empty_result_rate": 0.027777777777777776
+      },
+      "tuning": {
+        "count": 10,
+        "mrr_at_8": 0.85,
+        "recall_at_1": 0.8,
+        "recall_at_4": 0.9,
+        "empty_result_rate": 0.1
+      },
+      "held_out": {
+        "count": 26,
+        "mrr_at_8": 0.9807692307692307,
+        "recall_at_1": 0.9615384615384616,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "mixed": {
+        "count": 8,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "identifiers": {
+        "count": 3,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "english": {
+        "count": 8,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "absent": {
+        "count": 3,
+        "mrr_at_8": null,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "empty_result_rate": 0.6666666666666666
+      },
+      "cross_language": {
+        "count": 2,
+        "mrr_at_8": 0.0,
+        "recall_at_1": 0.0,
+        "recall_at_4": 0.0,
+        "empty_result_rate": 0.5
+      }
+    },
+    "indexing_seconds": 0.020395731000462547,
+    "cases": [
+      {
+        "id": "leave_a",
+        "group": "thai",
+        "split": "tuning",
+        "query": "บริษัทอรุณลาพักร้อนได้กี่วัน",
+        "relevant": [
+          "leave_a"
+        ],
+        "results": [
+          "leave_a",
+          "leave_b",
+          "password",
+          "table",
+          "maternity"
+        ],
+        "scores": [
+          24.054000854492188,
+          19.130077362060547,
+          4.912625789642334,
+          4.307382583618164,
+          3.584667205810547
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.1857669999008067
+      },
+      {
+        "id": "leave_b",
+        "group": "thai",
+        "split": "held_out",
+        "query": "บริษัทบัวลาพักร้อนได้กี่วัน",
+        "relevant": [
+          "leave_b"
+        ],
+        "results": [
+          "leave_b",
+          "leave_a",
+          "password",
+          "table",
+          "maternity"
+        ],
+        "scores": [
+          23.99228858947754,
+          19.179283142089844,
+          4.912625789642334,
+          4.307382583618164,
+          3.584667205810547
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.991062999877613
+      },
+      {
+        "id": "sick",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ลาป่วยต้องใช้ใบรับรองแพทย์เมื่อใด",
+        "relevant": [
+          "sick"
+        ],
+        "results": [
+          "sick",
+          "safety"
+        ],
+        "scores": [
+          14.97071647644043,
+          4.93822717666626
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 7.260254998982418
+      },
+      {
+        "id": "maternity",
+        "group": "thai",
+        "split": "tuning",
+        "query": "สิทธิลาคลอดบุตรของพนักงาน",
+        "relevant": [
+          "maternity"
+        ],
+        "results": [
+          "maternity",
+          "table",
+          "error2"
+        ],
+        "scores": [
+          13.252398490905762,
+          4.126794815063477,
+          4.062941551208496
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.7720840003457852
+      },
+      {
+        "id": "overtime",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ขออนุมัติทำงานล่วงเวลาอย่างไร",
+        "relevant": [
+          "overtime"
+        ],
+        "results": [
+          "leave_a",
+          "overtime",
+          "version",
+          "accent",
+          "long",
+          "qdrant",
+          "password",
+          "error2"
+        ],
+        "scores": [
+          5.421540260314941,
+          5.133571624755859,
+          5.120230197906494,
+          2.8873627185821533,
+          2.7410848140716553,
+          2.3199658393859863,
+          2.301924467086792,
+          2.2900521755218506
+        ],
+        "reciprocal_rank": 0.5,
+        "recall_at_1": 0.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.6542420014739037
+      },
+      {
+        "id": "expenses",
+        "group": "thai",
+        "split": "held_out",
+        "query": "เบิกค่าเดินทางต้องแนบเอกสารอะไร",
+        "relevant": [
+          "expenses"
+        ],
+        "results": [
+          "expenses",
+          "privacy"
+        ],
+        "scores": [
+          14.091899871826172,
+          4.094619274139404
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.6842610018793494
+      },
+      {
+        "id": "probation",
+        "group": "thai",
+        "split": "tuning",
+        "query": "ประเมินผลพนักงานทดลองงานเมื่อใด",
+        "relevant": [
+          "probation"
+        ],
+        "results": [],
+        "scores": [],
+        "reciprocal_rank": 0,
+        "recall_at_1": 0.0,
+        "recall_at_4": 0.0,
+        "query_ms": 0.635623000562191
+      },
+      {
+        "id": "privacy",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ข้อห้ามเปิดเผยข้อมูลส่วนบุคคลของลูกค้า",
+        "relevant": [
+          "privacy"
+        ],
+        "results": [
+          "privacy",
+          "project_b",
+          "error",
+          "expenses",
+          "error2",
+          "leave_b",
+          "project_a",
+          "qdrant"
+        ],
+        "scores": [
+          31.53390884399414,
+          6.9249396324157715,
+          6.871226787567139,
+          4.137632369995117,
+          4.062941551208496,
+          4.0420942306518555,
+          2.827017307281494,
+          2.827017307281494
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.0923390000243671
+      },
+      {
+        "id": "safety",
+        "group": "thai",
+        "split": "held_out",
+        "query": "เกิดเพลิงไหม้ใช้ลิฟต์ได้หรือไม่",
+        "relevant": [
+          "safety"
+        ],
+        "results": [
+          "safety",
+          "project_a",
+          "project_b",
+          "privacy",
+          "error",
+          "error2",
+          "qdrant",
+          "version"
+        ],
+        "scores": [
+          21.108400344848633,
+          6.3101606369018555,
+          6.2937188148498535,
+          4.925393104553223,
+          4.073446273803711,
+          4.062941551208496,
+          3.1550803184509277,
+          3.138680934906006
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.754818000132218
+      },
+      {
+        "id": "password",
+        "group": "mixed",
+        "split": "tuning",
+        "query": "เปลี่ยนรหัสผ่าน VPN ต้องใช้ MFA หรือไม่",
+        "relevant": [
+          "password"
+        ],
+        "results": [
+          "password",
+          "leave_a",
+          "qdrant",
+          "overtime",
+          "version",
+          "error2",
+          "leave_b"
+        ],
+        "scores": [
+          26.865053176879883,
+          2.6381521224975586,
+          2.3199658393859863,
+          2.313920736312866,
+          2.3079071044921875,
+          2.2900521755218506,
+          2.27830171585083
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.67244900148944
+      },
+      {
+        "id": "qdrant",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "สำรองข้อมูล Qdrant ด้วย snapshot อย่างไร",
+        "relevant": [
+          "qdrant"
+        ],
+        "results": [
+          "qdrant",
+          "project_a",
+          "project_b",
+          "password",
+          "error2",
+          "safety",
+          "privacy",
+          "error"
+        ],
+        "scores": [
+          15.884353637695312,
+          5.982097625732422,
+          5.96651029586792,
+          4.912625789642334,
+          4.887288570404053,
+          3.1468594074249268,
+          2.8123230934143066,
+          2.797780752182007
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 13.59880699965288
+      },
+      {
+        "id": "project_a",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "Project-A ใช้ฐานข้อมูลอะไร",
+        "relevant": [
+          "project_a"
+        ],
+        "results": [
+          "project_a",
+          "project_b",
+          "safety",
+          "version",
+          "qdrant",
+          "privacy",
+          "error"
+        ],
+        "scores": [
+          14.21412467956543,
+          14.177087783813477,
+          3.1468594074249268,
+          3.138680934906006,
+          2.827017307281494,
+          2.8123230934143066,
+          2.797780752182007
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 6.215523000719259
+      },
+      {
+        "id": "project_b",
+        "group": "mixed",
+        "split": "tuning",
+        "query": "Project-B ใช้ฐานข้อมูลอะไร",
+        "relevant": [
+          "project_b"
+        ],
+        "results": [
+          "project_b",
+          "project_a",
+          "safety",
+          "version",
+          "qdrant",
+          "privacy",
+          "error"
+        ],
+        "scores": [
+          19.115314483642578,
+          14.21412467956543,
+          3.1468594074249268,
+          3.138680934906006,
+          2.827017307281494,
+          2.8123230934143066,
+          2.797780752182007
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.453732999128988
+      },
+      {
+        "id": "error",
+        "group": "identifiers",
+        "split": "held_out",
+        "query": "แก้ไข ERR-401 API_KEY อย่างไร",
+        "relevant": [
+          "error"
+        ],
+        "results": [
+          "error",
+          "error2"
+        ],
+        "scores": [
+          13.873294830322266,
+          4.062941551208496
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 5.724998001824133
+      },
+      {
+        "id": "error2",
+        "group": "identifiers",
+        "split": "held_out",
+        "query": "ERR-403 เกิดจากอะไร",
+        "relevant": [
+          "error2"
+        ],
+        "results": [
+          "error2",
+          "error"
+        ],
+        "scores": [
+          13.013172149658203,
+          8.146892547607422
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 9.228279999661027
+      },
+      {
+        "id": "version",
+        "group": "identifiers",
+        "split": "tuning",
+        "query": "v2.1 TLS ใช้พอร์ตอะไร",
+        "relevant": [
+          "version"
+        ],
+        "results": [
+          "version",
+          "project_a",
+          "project_b",
+          "safety"
+        ],
+        "scores": [
+          22.840253829956055,
+          3.1550803184509277,
+          3.1468594074249268,
+          3.1468594074249268
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 4.114938001293922
+      },
+      {
+        "id": "english_leave",
+        "group": "english",
+        "split": "held_out",
+        "query": "annual leave approval requests",
+        "relevant": [
+          "english_leave"
+        ],
+        "results": [
+          "english_leave"
+        ],
+        "scores": [
+          20.725313186645508
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 13.044250998063944
+      },
+      {
+        "id": "english_backup",
+        "group": "english",
+        "split": "held_out",
+        "query": "restoring database backups",
+        "relevant": [
+          "english_backup"
+        ],
+        "results": [
+          "english_backup"
+        ],
+        "scores": [
+          15.72189998626709
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 4.043750999699114
+      },
+      {
+        "id": "english_monitor",
+        "group": "english",
+        "split": "tuning",
+        "query": "monitored connection failures",
+        "relevant": [
+          "english_monitor"
+        ],
+        "results": [
+          "english_monitor",
+          "english_backup"
+        ],
+        "scores": [
+          14.203805923461914,
+          4.15947961807251
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.5611639975977596
+      },
+      {
+        "id": "english_invoice",
+        "group": "english",
+        "split": "held_out",
+        "query": "invoice purchase order number",
+        "relevant": [
+          "english_invoice"
+        ],
+        "results": [
+          "english_invoice"
+        ],
+        "scores": [
+          20.7736759185791
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.6534379976510536
+      },
+      {
+        "id": "english_network",
+        "group": "english",
+        "split": "held_out",
+        "query": "routing packets between subnets",
+        "relevant": [
+          "english_network"
+        ],
+        "results": [
+          "english_network"
+        ],
+        "scores": [
+          15.01024055480957
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 8.989807000034489
+      },
+      {
+        "id": "english_search",
+        "group": "english",
+        "split": "tuning",
+        "query": "searched documents relevant passages",
+        "relevant": [
+          "english_search"
+        ],
+        "results": [
+          "english_search"
+        ],
+        "scores": [
+          20.67718505859375
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.590162002685247
+      },
+      {
+        "id": "negation",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ยังไม่ผ่านการอบรมเข้าพื้นที่ควบคุมได้หรือไม่",
+        "relevant": [
+          "negation"
+        ],
+        "results": [
+          "negation",
+          "qdrant",
+          "error2"
+        ],
+        "scores": [
+          33.16093063354492,
+          4.116013526916504,
+          4.062941551208496
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.774100998067297
+      },
+      {
+        "id": "thai_num",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ค่าอาหาร ๕๐ บาทจ่ายให้ใคร",
+        "relevant": [
+          "thai_num"
+        ],
+        "results": [
+          "thai_num",
+          "accent",
+          "overtime",
+          "version",
+          "long"
+        ],
+        "scores": [
+          9.928193092346191,
+          3.222428798675537,
+          3.1468594074249268,
+          3.138680934906006,
+          3.059175968170166
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 5.186295002204133
+      },
+      {
+        "id": "table",
+        "group": "thai",
+        "split": "tuning",
+        "query": "ลาบวชได้กี่วัน",
+        "relevant": [
+          "table"
+        ],
+        "results": [
+          "password",
+          "table",
+          "leave_a",
+          "leave_b"
+        ],
+        "scores": [
+          4.912625789642334,
+          4.307382583618164,
+          3.510904550552368,
+          3.501897096633911
+        ],
+        "reciprocal_rank": 0.5,
+        "recall_at_1": 0.0,
+        "recall_at_4": 1.0,
+        "query_ms": 5.559405999520095
+      },
+      {
+        "id": "long",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ขอหนังสือรับรองการทำงานผ่านใคร",
+        "relevant": [
+          "long"
+        ],
+        "results": [
+          "long"
+        ],
+        "scores": [
+          14.401887893676758
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.273690999572864
+      },
+      {
+        "id": "en_negation",
+        "group": "english",
+        "split": "held_out",
+        "query": "contractors must not access payroll",
+        "relevant": [
+          "en_negation"
+        ],
+        "results": [
+          "en_negation"
+        ],
+        "scores": [
+          21.480722427368164
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 3.52338700031396
+      },
+      {
+        "id": "punct",
+        "group": "mixed",
+        "split": "tuning",
+        "query": "bge-m3 Python/3.12",
+        "relevant": [
+          "punct"
+        ],
+        "results": [
+          "punct"
+        ],
+        "scores": [
+          24.951194763183594
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 11.634113998297835
+      },
+      {
+        "id": "tone",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ซื้ออุปกรณ์สำนักงานต้องตรวจสอบอะไร",
+        "relevant": [
+          "tone"
+        ],
+        "results": [
+          "tone"
+        ],
+        "scores": [
+          19.960954666137695
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 3.1488669992540963
+      },
+      {
+        "id": "accent",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "คู่มือ Café ทำความสะอาดเครื่อง",
+        "relevant": [
+          "accent"
+        ],
+        "results": [
+          "accent",
+          "version",
+          "overtime",
+          "long",
+          "error",
+          "tone",
+          "project_a",
+          "leave_a"
+        ],
+        "scores": [
+          18.59290885925293,
+          9.56025218963623,
+          5.96651029586792,
+          5.8002610206604,
+          4.073446273803711,
+          3.1800034046173096,
+          3.1550803184509277,
+          2.783388137817383
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.5177909990597982
+      },
+      {
+        "id": "leave_a_variant",
+        "group": "thai",
+        "split": "held_out",
+        "query": "บริษัทอรุณ ลาพักร้อน",
+        "relevant": [
+          "leave_a"
+        ],
+        "results": [
+          "leave_a",
+          "leave_b",
+          "expenses",
+          "overtime",
+          "maternity"
+        ],
+        "scores": [
+          16.490604400634766,
+          11.586085319519043,
+          4.137632369995117,
+          4.105288505554199,
+          3.584667205810547
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.1649890004482586
+      },
+      {
+        "id": "qdrant_variant",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "QDRANT snapshot",
+        "relevant": [
+          "qdrant"
+        ],
+        "results": [
+          "qdrant"
+        ],
+        "scores": [
+          9.90225601196289
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.2196850002510473
+      },
+      {
+        "id": "tone_variant",
+        "group": "thai",
+        "split": "held_out",
+        "query": "สั่งซื้อ อุปกรณ์สำนักงาน",
+        "relevant": [
+          "tone"
+        ],
+        "results": [
+          "tone",
+          "project_a",
+          "maternity",
+          "table",
+          "version",
+          "accent"
+        ],
+        "scores": [
+          17.309009552001953,
+          7.271093845367432,
+          4.137632369995117,
+          4.126794815063477,
+          3.609248638153076,
+          3.222428798675537
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 9.601611996913562
+      },
+      {
+        "id": "long_variant",
+        "group": "thai",
+        "split": "held_out",
+        "query": "หนังสือรับรองการทำงาน",
+        "relevant": [
+          "long"
+        ],
+        "results": [
+          "long"
+        ],
+        "scores": [
+          9.601259231567383
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.9902759997639805
+      },
+      {
+        "id": "english_monitor_variant",
+        "group": "english",
+        "split": "held_out",
+        "query": "monitoring metrics alerts",
+        "relevant": [
+          "english_monitor"
+        ],
+        "results": [
+          "english_monitor"
+        ],
+        "scores": [
+          15.049973487854004
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.1347170002409257
+      },
+      {
+        "id": "project_a_variant",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "Project-A PostgreSQL",
+        "relevant": [
+          "project_a"
+        ],
+        "results": [
+          "project_a",
+          "project_b"
+        ],
+        "scores": [
+          9.06714153289795,
+          4.105288505554199
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.967583000601735
+      },
+      {
+        "id": "absent_entity",
+        "group": "absent",
+        "split": "held_out",
+        "query": "แนวทางพนักงานบริษัทจันทรา",
+        "relevant": [],
+        "results": [
+          "maternity",
+          "leave_a",
+          "leave_b"
+        ],
+        "scores": [
+          3.584667205810547,
+          3.510904550552368,
+          3.501897096633911
+        ],
+        "reciprocal_rank": 0,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "query_ms": 0.7633419991179835
+      },
+      {
+        "id": "absent_topic",
+        "group": "absent",
+        "split": "held_out",
+        "query": "การเลี้ยงไดโนเสาร์",
+        "relevant": [],
+        "results": [],
+        "scores": [],
+        "reciprocal_rank": 0,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "query_ms": 0.6136400006653275
+      },
+      {
+        "id": "absent_english",
+        "group": "absent",
+        "split": "held_out",
+        "query": "quantum teleportation reactor",
+        "relevant": [],
+        "results": [],
+        "scores": [],
+        "reciprocal_rank": 0,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "query_ms": 0.6433229973481502
+      },
+      {
+        "id": "cross_th",
+        "group": "cross_language",
+        "split": "held_out",
+        "query": "When is a medical certificate required for sick leave?",
+        "relevant": [
+          "sick"
+        ],
+        "results": [
+          "english_invoice",
+          "english_leave"
+        ],
+        "scores": [
+          5.016657829284668,
+          5.003413677215576
+        ],
+        "reciprocal_rank": 0,
+        "recall_at_1": 0.0,
+        "recall_at_4": 0.0,
+        "query_ms": 0.8005570016393904
+      },
+      {
+        "id": "cross_en",
+        "group": "cross_language",
+        "split": "held_out",
+        "query": "การส่งต่อแพ็กเก็ตระหว่างเครือข่าย",
+        "relevant": [
+          "english_network"
+        ],
+        "results": [],
+        "scores": [],
+        "reciprocal_rank": 0,
+        "recall_at_1": 0.0,
+        "recall_at_4": 0.0,
+        "query_ms": 0.7091680017765611
+      }
+    ]
+  },
+  "bilingual": {
+    "identity": {
+      "mode": "bilingual",
+      "policy": "en-th-bm25-v1",
+      "fastembed": "0.9.1",
+      "pythainlp": "5.4.0",
+      "language": "english",
+      "unicode": "16.0.0",
+      "dictionary_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "summary": {
+      "thai": {
+        "count": 17,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "answerable": {
+        "count": 36,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "tuning": {
+        "count": 10,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "held_out": {
+        "count": 26,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "mixed": {
+        "count": 8,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "identifiers": {
+        "count": 3,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "english": {
+        "count": 8,
+        "mrr_at_8": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "empty_result_rate": 0.0
+      },
+      "absent": {
+        "count": 3,
+        "mrr_at_8": null,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "empty_result_rate": 0.6666666666666666
+      },
+      "cross_language": {
+        "count": 2,
+        "mrr_at_8": 0.0,
+        "recall_at_1": 0.0,
+        "recall_at_4": 0.0,
+        "empty_result_rate": 0.0
+      }
+    },
+    "indexing_seconds": 0.018803638999088435,
+    "cases": [
+      {
+        "id": "leave_a",
+        "group": "thai",
+        "split": "tuning",
+        "query": "บริษัทอรุณลาพักร้อนได้กี่วัน",
+        "relevant": [
+          "leave_a"
+        ],
+        "results": [
+          "leave_a",
+          "leave_b",
+          "maternity",
+          "negation",
+          "table",
+          "thai_num",
+          "sick"
+        ],
+        "scores": [
+          18.976457595825195,
+          14.001747131347656,
+          3.6035947799682617,
+          3.575277805328369,
+          3.425632953643799,
+          2.849349021911621,
+          2.849349021911621
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 3.616492002038285
+      },
+      {
+        "id": "leave_b",
+        "group": "thai",
+        "split": "held_out",
+        "query": "บริษัทบัวลาพักร้อนได้กี่วัน",
+        "relevant": [
+          "leave_b"
+        ],
+        "results": [
+          "leave_b",
+          "leave_a",
+          "maternity",
+          "negation",
+          "table",
+          "thai_num",
+          "sick"
+        ],
+        "scores": [
+          18.927141189575195,
+          14.038230895996094,
+          3.6035947799682617,
+          3.575277805328369,
+          3.425632953643799,
+          2.849349021911621,
+          2.849349021911621
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 3.378147001058096
+      },
+      {
+        "id": "sick",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ลาป่วยต้องใช้ใบรับรองแพทย์เมื่อใด",
+        "relevant": [
+          "sick"
+        ],
+        "results": [
+          "sick",
+          "safety",
+          "project_b",
+          "project_a",
+          "punct",
+          "version",
+          "overtime",
+          "expenses"
+        ],
+        "scores": [
+          11.929261207580566,
+          3.2534072399139404,
+          2.8568713665008545,
+          2.8568713665008545,
+          2.8568713665008545,
+          2.849349021911621,
+          1.953927993774414,
+          1.9436651468276978
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.9196769972040784
+      },
+      {
+        "id": "maternity",
+        "group": "thai",
+        "split": "tuning",
+        "query": "สิทธิลาคลอดบุตรของพนักงาน",
+        "relevant": [
+          "maternity"
+        ],
+        "results": [
+          "maternity",
+          "privacy",
+          "error2",
+          "probation",
+          "negation",
+          "leave_a",
+          "leave_b",
+          "long"
+        ],
+        "scores": [
+          20.906667709350586,
+          4.137632369995117,
+          4.126794815063477,
+          2.5808818340301514,
+          2.560601234436035,
+          2.5472571849823,
+          2.5406370162963867,
+          2.4952428340911865
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.9475439983361866
+      },
+      {
+        "id": "overtime",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ขออนุมัติทำงานล่วงเวลาอย่างไร",
+        "relevant": [
+          "overtime"
+        ],
+        "results": [
+          "overtime",
+          "leave_a"
+        ],
+        "scores": [
+          5.003413677215576,
+          4.93822717666626
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.5686260010406841
+      },
+      {
+        "id": "expenses",
+        "group": "thai",
+        "split": "held_out",
+        "query": "เบิกค่าเดินทางต้องแนบเอกสารอะไร",
+        "relevant": [
+          "expenses"
+        ],
+        "results": [
+          "expenses",
+          "project_b",
+          "overtime",
+          "sick",
+          "tone",
+          "password",
+          "qdrant",
+          "leave_a"
+        ],
+        "scores": [
+          21.012697219848633,
+          4.15947961807251,
+          1.953927993774414,
+          1.948783040046692,
+          1.9436651468276978,
+          1.9385740756988525,
+          1.9385740756988525,
+          1.9284714460372925
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.4685499989136588
+      },
+      {
+        "id": "probation",
+        "group": "thai",
+        "split": "tuning",
+        "query": "ประเมินผลพนักงานทดลองงานเมื่อใด",
+        "relevant": [
+          "probation"
+        ],
+        "results": [
+          "probation",
+          "punct",
+          "maternity",
+          "negation",
+          "leave_a",
+          "leave_b",
+          "long"
+        ],
+        "scores": [
+          11.743775367736816,
+          4.15947961807251,
+          2.5808818340301514,
+          2.560601234436035,
+          2.5472571849823,
+          2.5406370162963867,
+          2.4952428340911865
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.6784630022593774
+      },
+      {
+        "id": "privacy",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ข้อห้ามเปิดเผยข้อมูลส่วนบุคคลของลูกค้า",
+        "relevant": [
+          "privacy"
+        ],
+        "results": [
+          "privacy",
+          "maternity",
+          "error",
+          "qdrant"
+        ],
+        "scores": [
+          22.65369987487793,
+          4.15947961807251,
+          3.584667205810547,
+          3.575277805328369
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.4757409988087602
+      },
+      {
+        "id": "safety",
+        "group": "thai",
+        "split": "held_out",
+        "query": "เกิดเพลิงไหม้ใช้ลิฟต์ได้หรือไม่",
+        "relevant": [
+          "safety"
+        ],
+        "results": [
+          "safety",
+          "error",
+          "negation",
+          "error2",
+          "leave_a",
+          "leave_b",
+          "project_b",
+          "project_a"
+        ],
+        "scores": [
+          16.792341232299805,
+          3.584667205810547,
+          3.575277805328369,
+          3.575277805328369,
+          3.5566458702087402,
+          3.5474026203155518,
+          2.8568713665008545,
+          2.8568713665008545
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.4181120020803064
+      },
+      {
+        "id": "password",
+        "group": "mixed",
+        "split": "tuning",
+        "query": "เปลี่ยนรหัสผ่าน VPN ต้องใช้ MFA หรือไม่",
+        "relevant": [
+          "password"
+        ],
+        "results": [
+          "password",
+          "safety",
+          "project_a",
+          "project_b",
+          "punct",
+          "version",
+          "overtime",
+          "sick"
+        ],
+        "scores": [
+          21.79496192932129,
+          3.2534072399139404,
+          2.8568713665008545,
+          2.8568713665008545,
+          2.8568713665008545,
+          2.849349021911621,
+          1.953927993774414,
+          1.948783040046692
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.3954700005124323
+      },
+      {
+        "id": "qdrant",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "สำรองข้อมูล Qdrant ด้วย snapshot อย่างไร",
+        "relevant": [
+          "qdrant"
+        ],
+        "results": [
+          "qdrant",
+          "password",
+          "privacy",
+          "error"
+        ],
+        "scores": [
+          18.467567443847656,
+          4.964096546173096,
+          3.584667205810547,
+          3.584667205810547
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.39384599949698895
+      },
+      {
+        "id": "project_a",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "Project-A ใช้ฐานข้อมูลอะไร",
+        "relevant": [
+          "project_a"
+        ],
+        "results": [
+          "project_a",
+          "project_b",
+          "safety",
+          "punct",
+          "version"
+        ],
+        "scores": [
+          12.01976490020752,
+          7.016351222991943,
+          3.2534072399139404,
+          2.8568713665008545,
+          2.849349021911621
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.30055900060688145
+      },
+      {
+        "id": "project_b",
+        "group": "mixed",
+        "split": "tuning",
+        "query": "Project-B ใช้ฐานข้อมูลอะไร",
+        "relevant": [
+          "project_b"
+        ],
+        "results": [
+          "project_b",
+          "project_a",
+          "safety",
+          "punct",
+          "version"
+        ],
+        "scores": [
+          12.01976490020752,
+          7.016351222991943,
+          3.2534072399139404,
+          2.8568713665008545,
+          2.849349021911621
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.399104999814881
+      },
+      {
+        "id": "error",
+        "group": "identifiers",
+        "split": "held_out",
+        "query": "แก้ไข ERR-401 API_KEY อย่างไร",
+        "relevant": [
+          "error"
+        ],
+        "results": [
+          "error"
+        ],
+        "scores": [
+          9.954266548156738
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.4394530007848516
+      },
+      {
+        "id": "error2",
+        "group": "identifiers",
+        "split": "held_out",
+        "query": "ERR-403 เกิดจากอะไร",
+        "relevant": [
+          "error2"
+        ],
+        "results": [
+          "error2",
+          "error",
+          "safety",
+          "leave_a"
+        ],
+        "scores": [
+          12.114652633666992,
+          7.169334411621094,
+          3.584667205810547,
+          3.5566458702087402
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 5.63764799881028
+      },
+      {
+        "id": "version",
+        "group": "identifiers",
+        "split": "tuning",
+        "query": "v2.1 TLS ใช้พอร์ตอะไร",
+        "relevant": [
+          "version"
+        ],
+        "results": [
+          "version",
+          "safety",
+          "project_b",
+          "project_a",
+          "punct"
+        ],
+        "scores": [
+          17.820066452026367,
+          3.2534072399139404,
+          2.8568713665008545,
+          2.8568713665008545,
+          2.8568713665008545
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 5.600634998700116
+      },
+      {
+        "id": "english_leave",
+        "group": "english",
+        "split": "held_out",
+        "query": "annual leave approval requests",
+        "relevant": [
+          "english_leave"
+        ],
+        "results": [
+          "english_leave"
+        ],
+        "scores": [
+          20.725313186645508
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.7755379996960983
+      },
+      {
+        "id": "english_backup",
+        "group": "english",
+        "split": "held_out",
+        "query": "restoring database backups",
+        "relevant": [
+          "english_backup"
+        ],
+        "results": [
+          "english_backup"
+        ],
+        "scores": [
+          15.72189998626709
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.9447790002450347
+      },
+      {
+        "id": "english_monitor",
+        "group": "english",
+        "split": "tuning",
+        "query": "monitored connection failures",
+        "relevant": [
+          "english_monitor"
+        ],
+        "results": [
+          "english_monitor",
+          "english_backup"
+        ],
+        "scores": [
+          14.203805923461914,
+          4.15947961807251
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.2467119997600093
+      },
+      {
+        "id": "english_invoice",
+        "group": "english",
+        "split": "held_out",
+        "query": "invoice purchase order number",
+        "relevant": [
+          "english_invoice"
+        ],
+        "results": [
+          "english_invoice"
+        ],
+        "scores": [
+          20.7736759185791
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 3.7411699995573144
+      },
+      {
+        "id": "english_network",
+        "group": "english",
+        "split": "held_out",
+        "query": "routing packets between subnets",
+        "relevant": [
+          "english_network"
+        ],
+        "results": [
+          "english_network"
+        ],
+        "scores": [
+          15.01024055480957
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.8070189982827287
+      },
+      {
+        "id": "english_search",
+        "group": "english",
+        "split": "tuning",
+        "query": "searched documents relevant passages",
+        "relevant": [
+          "english_search"
+        ],
+        "results": [
+          "english_search"
+        ],
+        "scores": [
+          20.67718505859375
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 2.2191429998201784
+      },
+      {
+        "id": "negation",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ยังไม่ผ่านการอบรมเข้าพื้นที่ควบคุมได้หรือไม่",
+        "relevant": [
+          "negation"
+        ],
+        "results": [
+          "negation",
+          "password",
+          "qdrant",
+          "tone",
+          "leave_a",
+          "leave_b",
+          "long",
+          "error"
+        ],
+        "scores": [
+          33.92193603515625,
+          4.126794815063477,
+          4.126794815063477,
+          3.584667205810547,
+          3.5566458702087402,
+          3.5474026203155518,
+          3.4840199947357178,
+          3.17165207862854
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 3.352953997818986
+      },
+      {
+        "id": "thai_num",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ค่าอาหาร ๕๐ บาทจ่ายให้ใคร",
+        "relevant": [
+          "thai_num"
+        ],
+        "results": [
+          "thai_num",
+          "overtime",
+          "error",
+          "safety",
+          "long"
+        ],
+        "scores": [
+          27.289485931396484,
+          4.15947961807251,
+          3.17165207862854,
+          3.17165207862854,
+          3.082601308822632
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 13.248964001832064
+      },
+      {
+        "id": "table",
+        "group": "thai",
+        "split": "tuning",
+        "query": "ลาบวชได้กี่วัน",
+        "relevant": [
+          "table"
+        ],
+        "results": [
+          "table",
+          "leave_a",
+          "leave_b",
+          "negation",
+          "thai_num",
+          "sick"
+        ],
+        "scores": [
+          8.429046630859375,
+          6.3762969970703125,
+          6.359725475311279,
+          3.575277805328369,
+          2.849349021911621,
+          2.849349021911621
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 3.118022003036458
+      },
+      {
+        "id": "long",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ขอหนังสือรับรองการทำงานผ่านใคร",
+        "relevant": [
+          "long"
+        ],
+        "results": [
+          "long",
+          "overtime",
+          "tone",
+          "negation"
+        ],
+        "scores": [
+          17.180259704589844,
+          4.15947961807251,
+          3.584667205810547,
+          3.575277805328369
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.731972999550635
+      },
+      {
+        "id": "en_negation",
+        "group": "english",
+        "split": "held_out",
+        "query": "contractors must not access payroll",
+        "relevant": [
+          "en_negation"
+        ],
+        "results": [
+          "en_negation"
+        ],
+        "scores": [
+          26.440387725830078
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.745739002013579
+      },
+      {
+        "id": "punct",
+        "group": "mixed",
+        "split": "tuning",
+        "query": "bge-m3 Python/3.12",
+        "relevant": [
+          "punct"
+        ],
+        "results": [
+          "punct"
+        ],
+        "scores": [
+          10.006827354431152
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.6379730002663564
+      },
+      {
+        "id": "tone",
+        "group": "thai",
+        "split": "held_out",
+        "query": "ซื้ออุปกรณ์สำนักงานต้องตรวจสอบอะไร",
+        "relevant": [
+          "tone"
+        ],
+        "results": [
+          "tone",
+          "error",
+          "overtime",
+          "sick",
+          "expenses",
+          "password",
+          "qdrant",
+          "leave_a"
+        ],
+        "scores": [
+          21.012697219848633,
+          4.137632369995117,
+          1.953927993774414,
+          1.948783040046692,
+          1.9436651468276978,
+          1.9385740756988525,
+          1.9385740756988525,
+          1.9284714460372925
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 1.0215520014753565
+      },
+      {
+        "id": "accent",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "คู่มือ Café ทำความสะอาดเครื่อง",
+        "relevant": [
+          "accent"
+        ],
+        "results": [
+          "accent",
+          "version",
+          "long"
+        ],
+        "scores": [
+          18.564823150634766,
+          3.5941061973571777,
+          3.4840199947357178
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.8258659981947858
+      },
+      {
+        "id": "leave_a_variant",
+        "group": "thai",
+        "split": "held_out",
+        "query": "บริษัทอรุณ ลาพักร้อน",
+        "relevant": [
+          "leave_a"
+        ],
+        "results": [
+          "leave_a",
+          "leave_b",
+          "maternity"
+        ],
+        "scores": [
+          12.6001615524292,
+          7.642021656036377,
+          3.6035947799682617
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.5845319974469021
+      },
+      {
+        "id": "qdrant_variant",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "QDRANT snapshot",
+        "relevant": [
+          "qdrant"
+        ],
+        "results": [
+          "qdrant"
+        ],
+        "scores": [
+          9.928193092346191
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.3747509981621988
+      },
+      {
+        "id": "tone_variant",
+        "group": "thai",
+        "split": "held_out",
+        "query": "สั่งซื้อ อุปกรณ์สำนักงาน",
+        "relevant": [
+          "tone"
+        ],
+        "results": [
+          "tone"
+        ],
+        "scores": [
+          14.931400299072266
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.39795900011085905
+      },
+      {
+        "id": "long_variant",
+        "group": "thai",
+        "split": "held_out",
+        "query": "หนังสือรับรองการทำงาน",
+        "relevant": [
+          "long"
+        ],
+        "results": [
+          "long",
+          "overtime"
+        ],
+        "scores": [
+          8.85884952545166,
+          4.15947961807251
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.4751699998450931
+      },
+      {
+        "id": "english_monitor_variant",
+        "group": "english",
+        "split": "held_out",
+        "query": "monitoring metrics alerts",
+        "relevant": [
+          "english_monitor"
+        ],
+        "results": [
+          "english_monitor"
+        ],
+        "scores": [
+          15.049973487854004
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.5145729992364068
+      },
+      {
+        "id": "project_a_variant",
+        "group": "mixed",
+        "split": "held_out",
+        "query": "Project-A PostgreSQL",
+        "relevant": [
+          "project_a"
+        ],
+        "results": [
+          "project_a"
+        ],
+        "scores": [
+          10.006827354431152
+        ],
+        "reciprocal_rank": 1.0,
+        "recall_at_1": 1.0,
+        "recall_at_4": 1.0,
+        "query_ms": 0.38309199953801
+      },
+      {
+        "id": "absent_entity",
+        "group": "absent",
+        "split": "held_out",
+        "query": "แนวทางพนักงานบริษัทจันทรา",
+        "relevant": [],
+        "results": [],
+        "scores": [],
+        "reciprocal_rank": 0,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "query_ms": 1.8066590018861461
+      },
+      {
+        "id": "absent_topic",
+        "group": "absent",
+        "split": "held_out",
+        "query": "การเลี้ยงไดโนเสาร์",
+        "relevant": [],
+        "results": [
+          "accent",
+          "tone",
+          "sick",
+          "version",
+          "expenses",
+          "error2",
+          "password",
+          "long"
+        ],
+        "scores": [
+          2.438060760498047,
+          2.4343955516815186,
+          2.1320548057556152,
+          2.1320548057556152,
+          2.126455545425415,
+          2.1208856105804443,
+          2.1208856105804443,
+          2.0667507648468018
+        ],
+        "reciprocal_rank": 0,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "query_ms": 7.043396999506513
+      },
+      {
+        "id": "absent_english",
+        "group": "absent",
+        "split": "held_out",
+        "query": "quantum teleportation reactor",
+        "relevant": [],
+        "results": [],
+        "scores": [],
+        "reciprocal_rank": 0,
+        "recall_at_1": null,
+        "recall_at_4": null,
+        "query_ms": 3.517255998303881
+      },
+      {
+        "id": "cross_th",
+        "group": "cross_language",
+        "split": "held_out",
+        "query": "When is a medical certificate required for sick leave?",
+        "relevant": [
+          "sick"
+        ],
+        "results": [
+          "english_invoice",
+          "english_leave"
+        ],
+        "scores": [
+          5.016657829284668,
+          5.003413677215576
+        ],
+        "reciprocal_rank": 0,
+        "recall_at_1": 0.0,
+        "recall_at_4": 0.0,
+        "query_ms": 1.4404920002561994
+      },
+      {
+        "id": "cross_en",
+        "group": "cross_language",
+        "split": "held_out",
+        "query": "การส่งต่อแพ็กเก็ตระหว่างเครือข่าย",
+        "relevant": [
+          "english_network"
+        ],
+        "results": [
+          "accent",
+          "tone",
+          "sick",
+          "version",
+          "expenses",
+          "error2",
+          "password",
+          "long"
+        ],
+        "scores": [
+          2.438060760498047,
+          2.4343955516815186,
+          2.1320548057556152,
+          2.1320548057556152,
+          2.126455545425415,
+          2.1208856105804443,
+          2.1208856105804443,
+          2.0667507648468018
+        ],
+        "reciprocal_rank": 0,
+        "recall_at_1": 0.0,
+        "recall_at_4": 0.0,
+        "query_ms": 2.9758700002275873
+      }
+    ]
+  }
+}

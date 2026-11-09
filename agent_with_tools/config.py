@@ -1,6 +1,9 @@
+import math
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 from openai.types.shared.reasoning_effort import ReasoningEffort
@@ -30,6 +33,58 @@ class Settings:
     search_embedding_timeout: float = 10
     bm25_mode: str = "bilingual"
     thai_dictionary: Path | None = None
+    temporal_mode: str = "off"
+    falkordb_host: str = "127.0.0.1"
+    falkordb_port: int = 6379
+    falkordb_username: str | None = None
+    falkordb_password: str | None = None
+    graph_namespace: str = "agentic_rag"
+    graph_structured_output: str = "json_schema"
+    graph_llm_max_tokens: int = 4096
+    graph_llm_timeout: float = 60
+    graph_build_timeout: float = 1800
+    graph_query_timeout: float = 5
+    graph_source_timezone: str = "Asia/Bangkok"
+    graph_deployment_revision: str = ""
+
+    def __post_init__(self):
+        if self.temporal_mode not in {"off", "optional", "required"}:
+            raise ValueError("RAG_TEMPORAL_MODE must be off, optional, or required.")
+        if not 1 <= self.falkordb_port <= 65535:
+            raise ValueError("FALKORDB_PORT must be 1..65535.")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,47}", self.graph_namespace):
+            raise ValueError(
+                "RAG_GRAPH_NAMESPACE must be a letter followed by up to 47 letters, digits or underscores."
+            )
+        if self.graph_structured_output not in {"json_schema", "json_object"}:
+            raise ValueError(
+                "RAG_GRAPH_STRUCTURED_OUTPUT must be json_schema or json_object."
+            )
+        if any(
+            not math.isfinite(x) or x <= 0
+            for x in (
+                self.graph_llm_max_tokens,
+                self.graph_llm_timeout,
+                self.graph_build_timeout,
+                self.graph_query_timeout,
+            )
+        ):
+            raise ValueError(
+                "Graph token and timeout limits must be finite and positive."
+            )
+        if (
+            self.temporal_mode != "off"
+            and self.graph_llm_max_tokens >= self.context_tokens
+        ):
+            raise ValueError(
+                "RAG_GRAPH_LLM_MAX_TOKENS must be less than TOTAL_CONTEXT_LENGTH."
+            )
+        try:
+            ZoneInfo(self.graph_source_timezone)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError(
+                "RAG_GRAPH_SOURCE_TIMEZONE must be an IANA timezone."
+            ) from error
 
     @classmethod
     def load(cls):
@@ -80,12 +135,30 @@ class Settings:
             bm25_mode=os.getenv("RAG_BM25_MODE", "bilingual"),
             thai_dictionary=(
                 Path(os.environ["RAG_THAI_DICTIONARY"]).resolve()
-                if os.getenv("RAG_THAI_DICTIONARY") else None
+                if os.getenv("RAG_THAI_DICTIONARY")
+                else None
             ),
             reasoning_effort=reasoning_effort,
             search_embedding_timeout=float(
                 os.getenv("RAG_SEARCH_EMBEDDING_TIMEOUT", "10")
             ),
+            temporal_mode=os.getenv("RAG_TEMPORAL_MODE", "off"),
+            falkordb_host=os.getenv("FALKORDB_HOST", "127.0.0.1"),
+            falkordb_port=int(os.getenv("FALKORDB_PORT", "6379")),
+            falkordb_username=os.getenv("FALKORDB_USERNAME") or None,
+            falkordb_password=os.getenv("FALKORDB_PASSWORD") or None,
+            graph_namespace=os.getenv("RAG_GRAPH_NAMESPACE", "agentic_rag"),
+            graph_structured_output=os.getenv(
+                "RAG_GRAPH_STRUCTURED_OUTPUT", "json_schema"
+            ),
+            graph_llm_max_tokens=int(os.getenv("RAG_GRAPH_LLM_MAX_TOKENS", "4096")),
+            graph_llm_timeout=float(os.getenv("RAG_GRAPH_LLM_TIMEOUT", "60")),
+            graph_build_timeout=float(os.getenv("RAG_GRAPH_BUILD_TIMEOUT", "1800")),
+            graph_query_timeout=float(os.getenv("RAG_GRAPH_QUERY_TIMEOUT", "5")),
+            graph_source_timezone=os.getenv(
+                "RAG_GRAPH_SOURCE_TIMEZONE", "Asia/Bangkok"
+            ),
+            graph_deployment_revision=os.getenv("RAG_GRAPH_DEPLOYMENT_REVISION", ""),
         )
         if settings.bm25_mode not in {"bilingual", "legacy"}:
             raise ValueError("RAG_BM25_MODE must be bilingual or legacy.")

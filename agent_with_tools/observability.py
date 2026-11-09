@@ -54,7 +54,14 @@ class Observability:
         from openinference.instrumentation.openai_agents import OpenAIAgentsInstrumentor
         from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 
-        secrets = (settings.api_key, settings.embedding_key, public, secret)
+        secrets = (
+            settings.api_key,
+            settings.embedding_key,
+            public,
+            secret,
+            getattr(settings, "falkordb_username", None),
+            getattr(settings, "falkordb_password", None),
+        )
 
         def mask_spans(*, params):
             return MaskOtelSpansResult(
@@ -101,18 +108,19 @@ class Observability:
 
     @contextmanager
     def turn(self, question, session_id, model):
-        if not self.enabled:
+        client = self.client
+        if client is None:
             yield None
             return
         from langfuse import propagate_attributes
 
         with (
-            self.client.start_as_current_observation(
+            client.start_as_current_observation(
                 name="rag-turn", input=question, metadata={"agent_name": model}
             ) as observation,
             propagate_attributes(session_id=session_id, tags=["agentic-rag"]),
         ):
-            trace_id = self.client.get_current_trace_id()
+            trace_id = client.get_current_trace_id()
             self.logger.info(
                 "Langfuse trace created.",
                 extra={

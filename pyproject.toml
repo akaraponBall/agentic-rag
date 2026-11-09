@@ -21,3 +21,6 @@ dependencies = [
     "rich>=15.0.0",
     "scikit-learn>=1.8.0",
 ]
+
+[project.optional-dependencies]
+temporal = ["graphiti-core[falkordb]==0.31.2"]

@@ -28,7 +28,14 @@ from .observability import Observability
 from .prompts import INSTRUCTIONS
 from .store import KnowledgeStore
 from .terminal import HELP, Terminal
-from .tools import ingest_articles, log_tool_call, read_article_chunk, search_articles
+from .tools import (
+    get_event_timeline,
+    ingest_articles,
+    log_tool_call,
+    read_article_chunk,
+    search_articles,
+    search_temporal_documents,
+)
 
 
 def log_turn_error(logger, error, settings, log_path, *, turn_timed_out=False):
@@ -138,13 +145,21 @@ class Diagnostics(RunHooks[KnowledgeStore]):
             {
                 "search_articles": "Searching internal articles…",
                 "read_article_chunk": "Reading an article passage and surrounding context…",
+                "search_temporal_documents": "Finding related reports and developments…",
+                "get_event_timeline": "Reading the event timeline and source evidence…",
                 "web_search_exa": "Searching the web with Exa…",
                 "web_fetch_exa": "Fetching web page content with Exa…",
             }.get(name, "Running an external tool…")
         )
         # Local tools log inside their implementations; external MCP tools use this hook.
         if tool is not None and not any(
-            tool is local_tool for local_tool in (search_articles, read_article_chunk)
+            tool is local_tool
+            for local_tool in (
+                search_articles,
+                read_article_chunk,
+                search_temporal_documents,
+                get_event_timeline,
+            )
         ):
             arguments = getattr(context, "tool_arguments", None)
             if isinstance(arguments, (str, bytes, bytearray)):
@@ -246,6 +261,8 @@ async def run(args):
         (
             settings.api_key,
             settings.embedding_key,
+            settings.falkordb_username,
+            settings.falkordb_password,
             os.getenv("LANGFUSE_PUBLIC_KEY"),
             os.getenv("LANGFUSE_SECRET_KEY"),
         ),
@@ -280,6 +297,8 @@ async def run(args):
                 return
             async with connect_mcp_servers(args.mcp_config, logger) as mcp_servers:
                 tools = [search_articles, read_article_chunk]
+                if settings.temporal_mode != "off":
+                    tools.extend([search_temporal_documents, get_event_timeline])
                 tool_schemas = [
                     {
                         "name": tool.name,

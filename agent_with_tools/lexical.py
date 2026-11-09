@@ -1,8 +1,8 @@
 """Versioned English–Thai BM25 adapter; original source text is never modified."""
 
 import hashlib
-import re
 import os
+import re
 import unicodedata
 from collections import Counter
 from importlib.metadata import version
@@ -58,6 +58,9 @@ class BilingualBM25:
         self.k, self.b, self.avg_len = 1.2, 0.75, 256.0
 
     def tokens(self, text):
+        stemmer = self.english.stemmer
+        if stemmer is None:
+            raise RuntimeError("Bilingual BM25 requires an English stemmer")
         tokens = []
         for span in SPANS.findall(unicodedata.normalize("NFC", text).lower()):
             if '\u0e01' <= span[0] <= '\u0e4e':
@@ -65,7 +68,7 @@ class BilingualBM25:
                                             keep_whitespace=False))
             elif span not in self.stopwords:
                 # Do not stem identifiers containing digits or punctuation.
-                tokens.append(self.english.stemmer.stem_word(span)
+                tokens.append(stemmer.stem_word(span)
                               if span.isascii() and span.isalpha() else span)
         return [token for token in tokens if token.strip()]
 
