@@ -8,8 +8,10 @@ These are **unreviewed synthetic labels**. Human review and broader fixtures
 (including the full D/R/L matrix) remain required before release quality claims.
 Do not tune on held-out cases. Smoke fixtures are separate from this corpus.
 
-Run `python -m evaluations.temporal.evaluate --output /tmp/temporal-evaluation.json`
-using the temporal extra and configured local models/service. The runner always
+Run `uv run --extra temporal python -m evaluations.temporal.evaluate --output /tmp/temporal-evaluation.json`
+using configured local models/service. The runner explicitly enables incident
+enrichment for these event cases, even though it defaults off in the application.
+The runner always
 uses temporary articles/state and a uniquely owned graph, never the user's
 `.rag`. It reports failures before attempting retrieval when preparation fails.
 It measures required-document recall@8 per case with denominator equal to that
@@ -27,25 +29,28 @@ isolated containers. Use [the operations guide](../../docs/temporal_retrieval.md
 for setup, provenance inspection and ownership-scoped cleanup.
 
 The document graph redesign keeps these legacy event cases, but historical reports
-predate full-document extraction and app-owned document relationships. They do not
-validate the new design. The extraction cache is
-`settings.state/document_cache/<key>.json`, keyed by source/text/sidecar and
-model/configuration/implementation; runners must isolate that state too.
+predate app-owned document relationships and the bounded section pipeline. They do
+not validate the current design. Validated section, relationship and optional
+incident jobs persist in `settings.state/graph_jobs.sqlite3`; runners isolate that
+state too. Old whole-document JSON caches are not used.
 
-Redesign acceptance additionally requires cases for:
+The deterministic acceptance suite covers the following contracts; see the
+[validation report](../../docs/graph_redesign_validation.md) for measured evidence
+and remaining quality/capacity work:
 
 - Stable `document_id`/`document_revision` on all chunks, optional `document_ids`
   filtering of both hybrid branches, exact document paging and schema migration.
-- Complete-document extraction/cache reuse and invalidation, explicit
-  `context_exceeded` unprocessed sources, and oversized relationship pair skips
-  while Qdrant remains available. Oversized incident matching stays unresolved
-  with a warning. No truncation/split extraction fallback.
+- Bounded UTF-8 section extraction, deterministic sampling/partial coverage,
+  validated job reuse/invalidation and interruption recovery. Sources with no
+  processable selected section are `context_exceeded`; Qdrant remains available.
+  Relationship comparisons use bounded original passages. Oversized incident
+  matching stays unresolved with a warning.
 - `APP_RELATED_SUBJECT`, `SAME_INCIDENT`, `ELABORATES`, `UPDATES`, `CORRECTS` and
   `CONTRADICTS`, including certainty, direction, exact source support and scoped
   dates distinct from publication. Test a primary incident anchor plus additional
   date/header evidence and retrieval through all `support_chunk_ids`. Chronology
   alone is not a semantic relation.
-- The 12-neighbor metadata shortlist and 200-document posting cap, reported
+- The default four-neighbor metadata shortlist and 200-document posting cap, reported
   nonexhaustive coverage, and one-hop discovery limits (eight seeds, 64 edges,
   32 added documents). Pagination cannot recover unexamined pairs.
 - `known_by` filtering of both endpoints, support and descriptions, no future
@@ -57,4 +62,14 @@ Measure relationship semantic support/precision, uncertainty, coverage, cache/mo
 calls, time and storage separately from passage recall. Compare retrieval with
 equal context budgets; final-answer support still needs review. Database mocks,
 a passing deterministic suite or old reports cannot establish live model quality
-or Cloud delivery. No live runs were performed for this documentation update.
+or Cloud delivery.
+
+For isolated cold/reused ingestion, job counts, coverage, timings and ordinary
+result stability, run:
+
+```bash
+uv run --extra temporal python -m evaluations.temporal.graph_benchmark --output /tmp/graph-benchmark.json
+```
+
+This runner copies articles and retains its isolated state beside the report.
+Its structural checks do not establish final-answer quality or production capacity.

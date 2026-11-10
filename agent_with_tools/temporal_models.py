@@ -186,7 +186,7 @@ class WindowExtraction(EvidenceModel):
 
 
 class DocumentExtraction(WindowExtraction):
-    """One complete source, independently of its retrieval chunks."""
+    """One graph source section, independently of passage retrieval chunks."""
 
     title: str = Field(min_length=1, max_length=500)
     description: str = Field(min_length=1, max_length=1000)

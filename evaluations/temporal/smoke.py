@@ -64,6 +64,7 @@ async def run(args):
             articles=articles,
             state=root / "state",
             temporal_mode="required",
+            graph_event_enrichment=True,
             falkordb_host=args.host,
             falkordb_port=args.port,
             chunk_chars=1000,

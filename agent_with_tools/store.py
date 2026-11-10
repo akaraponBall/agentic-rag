@@ -7,6 +7,7 @@ import logging
 import math
 import uuid
 from contextlib import suppress
+from copy import deepcopy
 
 from fastembed import SparseTextEmbedding
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI, omit
@@ -71,6 +72,9 @@ class KnowledgeStore:
         self.temporal_factory = temporal_factory
         self.temporal_adapter = None
         self.temporal_catalog = None
+        self.background_graph = False
+        self.graph_task = None
+        self.graph_build_status = None
 
     def progress(self, message, **data):
         self.logger.info(
@@ -431,7 +435,9 @@ class KnowledgeStore:
                 break
         return sorted(chunks, key=lambda c: (c["source"], c["chunk_index"]))
 
-    async def publish_snapshot(self, manifest, previous, records, workspace):
+    async def publish_snapshot(
+        self, manifest, previous, records, workspace, *, defer_graph=None
+    ):
         from .documents import atomic_json, canonical, digest
 
         adapter = catalog = None
@@ -441,7 +447,12 @@ class KnowledgeStore:
                 from .temporal_ingestion import prepare_generation
 
                 temporal, catalog, adapter, reused = await prepare_generation(
-                    self, manifest, previous, records, workspace
+                    self,
+                    manifest,
+                    previous,
+                    records,
+                    workspace,
+                    defer=self.background_graph if defer_graph is None else defer_graph,
                 )
                 manifest = manifest | {
                     "format": 3,
@@ -500,11 +511,43 @@ class KnowledgeStore:
                         "Prior graph client cleanup deferred.",
                         extra={"event": "temporal_cleanup_error"},
                     )
+            if catalog and catalog.get("status") == "pending":
+                self.graph_build_status = "pending"
+                # The same store remains the sole embedded-Qdrant owner. Restart
+                # resumes persisted request checkpoints; no subprocess opens it.
+                base = dict(manifest, fingerprint=qdrant_fingerprint)
+                self.graph_task = asyncio.create_task(
+                    self._enrich_graph(base, manifest, deepcopy(records), workspace)
+                )
             return manifest
         except BaseException:
             if adapter:
                 await adapter.close()
             raise
+
+    async def _enrich_graph(self, manifest, previous, records, workspace):
+        self.graph_build_status = "building"
+        try:
+            await self.publish_snapshot(
+                manifest, previous, records, workspace, defer_graph=False
+            )
+            self.graph_build_status = "ready" if self.temporal_adapter else "failed"
+        except asyncio.CancelledError:
+            self.graph_build_status = "pending"
+            raise
+        except Exception as error:  # noqa: BLE001 -- Graph enrichment cannot take down ordinary retrieval.
+            self.graph_build_status = "failed"
+            self.logger.warning(
+                "Graph enrichment failed; ordinary retrieval remains available. Completed graph jobs will be reused on restart.",
+                extra={
+                    "event": "temporal_background_failed",
+                    "data": {"error_type": type(error).__name__},
+                },
+            )
+
+    async def wait_for_graph(self):
+        if self.graph_task:
+            await self.graph_task
 
     def active_manifest(self):
         """Return the published state or fail before any retrieval operation."""
@@ -553,13 +596,22 @@ class KnowledgeStore:
                     "document_ids must be a list of at most 100 document UUIDs"
                 )
             for identifier in document_ids:
-                uuid.UUID(identifier)
+                try:
+                    uuid.UUID(identifier)
+                except (ValueError, TypeError, AttributeError):
+                    raise ValueError(
+                        "document_ids must contain exact document UUIDs returned by active search/read tools. "
+                        "Do not use placeholders or filenames. For unrestricted corpus search, "
+                        "set document_ids to JSON null; [] selects no documents. "
+                        "For scoped or historical searches, discover admissible document IDs first."
+                    ) from None
             if not document_ids:
                 return {
                     "status": "empty",
                     "query": query,
                     "chunks": [],
                     "retrieval": "document filter",
+                    "message": "document_ids=[] explicitly selects no documents. Use JSON null only for an unrestricted corpus search; for scoped/historical search, obtain admissible IDs from document discovery first.",
                 }
             conditions.append(
                 models.FieldCondition(
@@ -636,7 +688,7 @@ class KnowledgeStore:
         }
         if warning:
             result["warning"] = warning
-        if self.temporal_catalog is not None:
+        if self.temporal_catalog is not None and self.settings.graph_event_enrichment:
             for chunk in result["chunks"]:
                 chunk["events"] = list(
                     dict.fromkeys(
@@ -702,6 +754,10 @@ class KnowledgeStore:
 
     async def close(self):
         try:
+            if self.graph_task and not self.graph_task.done():
+                self.graph_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await self.graph_task
             if self.temporal_adapter:
                 await self.temporal_adapter.close()
         finally:

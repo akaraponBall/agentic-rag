@@ -13,6 +13,7 @@ from .temporal_models import TemporalValue, parse_time
 def query_filters(
     settings, event_start=None, event_end=None, valid_at=None, known_by=None
 ):
+    """Parse date bounds, accepting common model spellings for an unused bound."""
     zone = settings.graph_source_timezone
     result = {}
     for key, value in (
@@ -22,6 +23,19 @@ def query_filters(
         ("known_by", known_by),
     ):
         if value is not None:
+            if not isinstance(value, str):
+                raise ValueError(
+                    f"{key} must be a date or timestamp string, or null when unused"
+                )
+            if value.strip().casefold() in {
+                "",
+                "none",
+                "null",
+            }:
+                # Local tool callers sometimes serialize None as a string. Only
+                # these explicit no-value forms are aliases; malformed dates
+                # must still fail rather than silently broaden retrieval.
+                continue
             parsed = parse_time(value, zone)
             if parsed.precision not in {"instant", "day"}:
                 raise ValueError(
@@ -266,6 +280,12 @@ class TemporalRetrieval:
             ],
             "next_cursor": None,
         }
+        if not getattr(self.settings, "graph_event_enrichment", True):
+            response["status"] = "degraded"
+            response["warnings"].append(
+                "Incident enrichment is disabled; use document graph discovery and original passage search. Empty incident results do not establish absence."
+            )
+            return response
         if "valid_at" in filters:
             response["warnings"].append(
                 "Only explicitly supported state intervals qualify; an undocumented end does not prove continued validity."
@@ -316,7 +336,6 @@ class TemporalRetrieval:
                         result = await self.store.search(
                             query, 8, chunk_ids=admissible_chunks
                         )
-                        ids = {c["chunk_id"] for c in result["chunks"]}
                         ranked_ids = [c["chunk_id"] for c in result["chunks"]]
                         top_seed = ranked_ids[0] if ranked_ids else None
                         selected_events.update(

@@ -10,6 +10,7 @@ import os
 import re
 from collections import Counter
 from contextlib import AsyncExitStack
+from time import perf_counter
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -119,6 +120,12 @@ class TemporalAdapter:
         self._graph: Graphiti | None = None
         self.llm_calls = 0
         self.embedding_calls = 0
+        self.model_metrics = {
+            "request_seconds": 0.0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "max_request_bytes": 0,
+        }
 
     @property
     def graph(self) -> Graphiti:
@@ -148,7 +155,7 @@ class TemporalAdapter:
                 "Install temporal dependencies with uv sync --locked --extra temporal."
             ) from None
         s = self.settings
-        semaphore = asyncio.Semaphore(1)
+        semaphore = asyncio.Semaphore(s.graph_concurrency)
         owner = self
         try:
             llm_http = await self.stack.enter_async_context(
@@ -183,10 +190,15 @@ class TemporalAdapter:
                         raise TemporalModelError("context_budget")
                     kwargs["model"] = s.model
                     kwargs["max_tokens"] = output_budget
-                    if s.reasoning_effort is not None:
-                        kwargs["reasoning_effort"] = s.reasoning_effort
+                    if s.graph_reasoning_effort is not None:
+                        kwargs["reasoning_effort"] = s.graph_reasoning_effort
                     async with semaphore:
                         owner.llm_calls += 1
+                        started = perf_counter()
+                        owner.model_metrics["max_request_bytes"] = max(
+                            owner.model_metrics["max_request_bytes"],
+                            len(json.dumps(kwargs, ensure_ascii=False).encode()),
+                        )
                         try:
                             response = await llm_http.chat.completions.create(**kwargs)
                         except APIStatusError as error:
@@ -211,6 +223,17 @@ class TemporalAdapter:
                             ):
                                 raise TemporalModelError("context_budget") from None
                             raise
+                        finally:
+                            owner.model_metrics["request_seconds"] += (
+                                perf_counter() - started
+                            )
+                    if response.usage:
+                        owner.model_metrics["prompt_tokens"] += (
+                            response.usage.prompt_tokens
+                        )
+                        owner.model_metrics["completion_tokens"] += (
+                            response.usage.completion_tokens
+                        )
                     validate_model_response(response, max_tokens=output_budget)
                     return response
 
@@ -328,9 +351,7 @@ class TemporalAdapter:
                     Message(role="user", content=json.dumps(data, ensure_ascii=False)),
                 ],
                 response_model=schema,
-                max_tokens=min(self.settings.graph_llm_max_tokens, 4096)
-                if schema.__name__ == "MatchDecision"
-                else self.settings.graph_llm_max_tokens,
+                max_tokens=min(self.settings.graph_llm_max_tokens, 4096),
             )
         )
 

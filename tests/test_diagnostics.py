@@ -7,6 +7,7 @@ import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 from agents.exceptions import ModelBehaviorError
@@ -388,3 +389,18 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
             await diagnostics.on_tool_start(None, None, read_document)
         with self.assertRaisesRegex(RuntimeError, "10 tool calls"):
             await diagnostics.on_tool_start(None, None, search_document_graph)
+
+    async def test_configured_tool_budget_applies_to_local_and_external_tools(self):
+        for maximum in (2, 24):
+            with self.subTest(maximum=maximum):
+                diagnostics = Diagnostics(
+                    Mock(), SimpleNamespace(max_tool_calls=maximum), []
+                )
+                external = SimpleNamespace(name="external_search")
+                for index in range(maximum):
+                    tool = read_document if index % 2 == 0 else external
+                    await diagnostics.on_tool_start(None, None, tool)
+                with self.assertRaisesRegex(
+                    RuntimeError, f"MAX_TOOL_CALLS_PER_TURN={maximum}"
+                ):
+                    await diagnostics.on_tool_start(None, None, search_document_graph)

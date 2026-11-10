@@ -172,6 +172,7 @@ def _card(document, reasons=()):
         "events_total": len(events),
         "events_truncated": len(events) > 3,
         "extraction_status": _short(document.get("extraction_status", "unknown"), 80),
+        "graph_coverage": document.get("graph_coverage", {}),
         "total_chars": len(document["text"]),
         "retrieval_reasons": list(reasons)[:4],
     }
@@ -233,8 +234,6 @@ class DocumentRetrieval:
         return catalog
 
     def _visible(self, catalog, known_by):
-        if known_by is not None and (not isinstance(known_by, str) or not known_by):
-            raise ValueError("known_by must be a date or timestamp string")
         filters = query_filters(self.settings, known_by=known_by)
         documents = {
             d["document_id"]: dict(d)
@@ -268,7 +267,11 @@ class DocumentRetrieval:
     async def _graph(self, catalog, response):
         """Check provider availability without semantic discovery or model calls."""
         if catalog.get("status") != "ready":
-            response.update(graph_available=False, graph_status="unavailable")
+            response.update(
+                graph_available=False,
+                graph_status=getattr(self.store, "graph_build_status", None)
+                or catalog.get("status", "unavailable"),
+            )
             response["warnings"].append(
                 "Document relationships unavailable for this generation."
             )
@@ -433,7 +436,15 @@ class DocumentRetrieval:
                 "truncated": False,
                 "non_exhaustive": True,
             },
-            "warnings": [],
+            "warnings": [
+                "Graph coverage is selective; absent relationships do not prove unrelatedness."
+            ]
+            if "known_by" not in filters
+            and any(
+                not d.get("graph_coverage", {}).get("complete", True)
+                for d in catalog["documents"]
+            )
+            else [],
         }
 
     @staticmethod

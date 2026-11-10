@@ -1,429 +1,224 @@
-# Experimental temporal retrieval
+# Document graph operations
 
-Graph mode remains **off by default** under `RAG_TEMPORAL_MODE`. The approved
-[document graph redesign](temporal_retrieval_implementation_plan.md) uses the graph
-as a book index alongside unchanged Qdrant dense/BM25 passage retrieval. Graphiti
-supplies the structured LLM client for full-document extraction and bounded
-relationship assessment; the application owns FalkorDB `AppDocument` nodes and
-supported document edges. It does not use Graphiti automatic entity/episode
-extraction or create `Entity`/`Episodic` nodes.
-
-This guide describes the implemented document graph redesign. Existing
-[compatibility measurements](temporal_compatibility.md) predate it and do not
-validate the new path. Documentation checks do not establish live service compatibility or model quality. Legacy event search and
-timeline tools are retained; their existence does not require the old graph schema.
+Graph enrichment adds document relationships to the existing PyThaiNLP + Qdrant
+semantic/BM25 retrieval. It changes neither passage chunking nor ranking. Source
+passages remain the evidence for answers; graph metadata is a discovery aid.
+The feature defaults off. Historical compatibility reports and the previous
+whole-document implementation plan do not validate this redesign.
 
 ## Install and run
-
-Keep the user's `.env`, `.rag` and articles intact. Ordinary mode needs neither
-Docker nor the optional package:
-
-```bash
-uv sync --locked
-uv run python -m agent_with_tools
-```
-
-Opt in with the existing settings:
 
 ```bash
 uv sync --locked --extra temporal
 docker compose -f compose.temporal.yaml up -d
 RAG_TEMPORAL_MODE=required uv run --extra temporal python -m agent_with_tools --ingest-only
-RAG_TEMPORAL_MODE=required uv run --extra temporal python -m agent_with_tools --verbose
+RAG_TEMPORAL_MODE=required uv run --extra temporal python -m agent_with_tools
 ```
 
-`required` fails startup without publishing a replacement on graph preparation
-failure. `optional` permits a verified current Qdrant/catalog generation with
-graph status `unavailable`; tools disclose that status. An older graph must never
-be attached to different current sources. Malformed sidecars fail startup in both
-enabled modes. `off` neither imports Graphiti nor connects to FalkorDB, extracts
-metadata or registers document/legacy temporal tools. Stable document identity
-and document-filtered Qdrant search also work with mode off. `read_document` is
-registered only in enabled modes and can read graph-unprocessed sources.
+The endpoint must support structured Chat Completions (`json_schema` or
+`json_object`). Chat's Responses fallback is separate and unchanged. Compose pins
+FalkorDB 4.22.2 and its digest, binds Redis/Browser to loopback, and persists AOF
+data. The CLI does not start Docker. Stop with `docker compose -f compose.temporal.yaml stop`;
+retain the volume when keeping published graphs.
 
-An explicitly `context_exceeded`/unprocessed source is a disclosed coverage gap,
-not a silently successful extraction or an interrupted graph build. A ready
-published generation can include such sources while Qdrant remains available.
-Other graph/model failures follow the mode policy above.
-
-The CLI never starts Docker. Compose pins FalkorDB 4.22.2 and its digest, binds
-Redis/Browser to loopback and mounts its named AOF volume at
-`/var/lib/falkordb/data`. The image uses `REDIS_ARGS=--appendonly yes`. Browser is
-at `http://127.0.0.1:3000`. Stop with
-`docker compose -f compose.temporal.yaml stop`; retain the volume for indexed data.
-Custom ports use `FALKORDB_PORT` and `FALKORDB_BROWSER_PORT`. Client username/password
-must match any separately configured server ACL; the supplied service is an
-unauthenticated local development service.
+Chat opens once ordinary retrieval is ready, reusing an unchanged graph or
+starting background enrichment. Graph failure leaves passage retrieval usable.
+Closing cancels unfinished requests; completed jobs persist. Restarting resumes
+from those checkpoints. A process must remain running to finish work; use
+`--ingest-only` for a blocking build. There is no independent worker daemon.
+The same store owns embedded Qdrant and graph work; do not start another process
+against that state directory while chat is running.
 
 ## Configuration
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `RAG_TEMPORAL_MODE` | `off` | `off`, `optional`, `required`; existing switch also controls the document graph. |
-| `FALKORDB_HOST` / `FALKORDB_PORT` | `127.0.0.1` / `6379` | Graph service; port 1–65535. |
-| `FALKORDB_USERNAME` / `FALKORDB_PASSWORD` | unset | Optional client authentication, masked in logs/traces. |
-| `RAG_GRAPH_NAMESPACE` | `agentic_rag` | Letter followed by up to 47 letters, digits or underscores. |
-| `RAG_GRAPH_STRUCTURED_OUTPUT` | `json_schema` | Also permits explicit `json_object`; application validation in either mode. |
-| `RAG_GRAPH_LLM_MAX_TOKENS` | `4096` | Graph extraction/matching output allowance, below model context limit. |
-| `RAG_GRAPH_LLM_TIMEOUT` | `60` | Positive finite seconds per graph model request. |
-| `RAG_GRAPH_BUILD_TIMEOUT` | `1800` | Whole graph preparation deadline. |
-| `RAG_GRAPH_QUERY_TIMEOUT` | `5` | Per-retrieval graph deadline; discovery uses no query embeddings. |
-| `RAG_GRAPH_SOURCE_TIMEZONE` | `Asia/Bangkok` | IANA timezone for local dates/cutoffs. |
-| `RAG_GRAPH_DEPLOYMENT_REVISION` | empty | Version weights changed behind an unchanged deployment name. |
-| `GRAPHITI_TELEMETRY_ENABLED` | forced `false` | Upstream analytics disabled before lazy import. |
+Existing `.env`, chat settings, PyThaiNLP configuration and articles remain intact.
+Exported variables override `.env`. See [the example](../.env.example).
 
-The structured client uses `LLM_SERVER`, `LLM_API_KEY`, `RAG_LLM_MODEL` and explicit
-`REASONING_EFFORT`. It uses Chat Completions separately from the conversational
-Responses fallback. Document discovery uses metadata plus Qdrant BM25; legacy
-graph discovery is lexical too. Neither makes graph query embedding calls.
-Ordinary dense Qdrant search retains its configured embeddings. No hosted default
-or LLM reranker.
-Graphiti is a client dependency, not an automatic graph builder in this design.
+| Variable | Default | Meaning |
+|---|---|---|
+| `RAG_TEMPORAL_MODE` | `off` | `off`, `optional` or `required`. |
+| `FALKORDB_HOST` / `FALKORDB_PORT` | `127.0.0.1` / `6379` | Graph connection. |
+| `FALKORDB_USERNAME` / `FALKORDB_PASSWORD` | unset | Optional credentials; never log. |
+| `RAG_GRAPH_NAMESPACE` | `agentic_rag` | Owned graph prefix. |
+| `RAG_GRAPH_STRUCTURED_OUTPUT` | `json_schema` | Or explicit `json_object`. |
+| `RAG_GRAPH_LLM_MAX_TOKENS` | `4096` | Per-call ceiling, internally capped at 4096. |
+| `RAG_GRAPH_LLM_TIMEOUT` | `60` | Model request timeout in seconds. |
+| `RAG_GRAPH_BUILD_TIMEOUT` | `1800` | Build deadline in seconds. |
+| `RAG_GRAPH_QUERY_TIMEOUT` | `5` | Graph query/reuse deadline. |
+| `RAG_GRAPH_SOURCE_TIMEZONE` | `Asia/Bangkok` | Default publication/date timezone. |
+| `RAG_GRAPH_DEPLOYMENT_REVISION` | empty | Change when model weights change behind the same name. |
+| `RAG_GRAPH_SECTION_BYTES` | `12000` | Section UTF-8 byte limit, 512–16000. |
+| `RAG_GRAPH_MAX_SECTIONS` | `4` | Selected sections per article, 1–128. |
+| `RAG_GRAPH_CANDIDATE_LIMIT` | `4` | Neighbors per article/incident candidates, 1–32. |
+| `RAG_GRAPH_EVIDENCE_LIMIT` | `3` | 2000-byte evidence passages per comparison side, 1–8. |
+| `RAG_GRAPH_CONCURRENCY` | `1` | Concurrent section requests, 1–8. |
+| `RAG_GRAPH_EVENT_ENRICHMENT` | `false` | Explicit additional incident/timeline work. |
+| `RAG_GRAPH_REASONING_EFFORT` | `low` | Graph-only reasoning; blank omits it. |
 
-The graph call budget is one LLM HTTP request at a time, zero transport retries
-and at most one JSON/schema repair (two HTTP attempts total), within request/build
-deadlines. Input, schema/instructions and reserved output must fit
-`TOTAL_CONTEXT_LENGTH` as actually configured on the server. Full-document
-extraction uses the original text, not BM25-normalized text or Qdrant windows.
-No graph query embedding or LLM reranking is performed.
+Graph reasoning does not change chat `REASONING_EFFORT`. The model context must
+fit actual input/schema plus reserved output. Raising timeouts does not accelerate
+inference. The former whole-document 32768-token command is historical; the new
+pipeline caps all graph outputs at 4096. Measure concurrency against available
+model memory/throughput and competing chat traffic.
 
 ### Diagnose an ingestion failure
 
-Safe startup errors identify the stage and generation journal under
-`RAG_STATE_DIR/generations/<id>/journal.json`. Inspect the error code and bounded
-finish-reason/token/content-length diagnostics; raw response text and credentials
-stay out of JSONL/journals. `TemporalModelError` is not necessarily a database
-connection problem.
+Read `RAG_STATE_DIR/generations/<id>/journal.json`. It records status, stage,
+classified error, safe model finish/token diagnostics, build duration, job counts,
+cache hits, stage timings and aggregate model request/token statistics. It never
+contains prompts, credentials or arbitrary provider messages.
 
-`finish_reason=length` means output was incomplete and must be rejected even if
-partial JSON parses. Reasoning tokens can consume the output allowance. For an
-output-budget failure, a larger allowance/deadline can be tried with exported
-settings, keeping the local `.env` intact:
-
-```bash
-RAG_GRAPH_LLM_MAX_TOKENS=8192 RAG_GRAPH_LLM_TIMEOUT=120 uv run --extra temporal python -m agent_with_tools --ingest-only
-```
-
-Keep input plus output within the actual window. Lower reasoning effort may help
-output exhaustion, but changes the extraction configuration/cache identity and
-also affects chat. This command is not a remedy for a complete document that
-cannot fit: record `context_exceeded`, leave graph extraction unprocessed and
-retain Qdrant/search/read access. Never truncate, split extraction into windows
-or summarize the document to make it appear processed. Long-document extraction
-is deferred. Empty/filtered output, invalid support, context overflow and service
-failure need distinct diagnoses. Failed required builds preserve the active pair.
+`finish_reason=length` means incomplete model output; lower graph reasoning or
+simplify extraction rather than raising output beyond the internal cap. A
+`context_budget` section remains unprocessed. If every selected section fails that
+budget, the source is `context_exceeded`; ordinary search remains available.
+Bad evidence IDs receive one repair, then fail without publishing invalid evidence.
+Schema/JSON repair is separately bounded in the structured client; HTTP transport
+retries remain disabled. Fix endpoint/service problems and restart ingestion;
+completed validated jobs are reused. No index/volume deletion is necessary.
 
 ## Source metadata and citations
 
-Optional sidecars are named exactly `report.md.meta.json`:
+UTF-8 articles and their original text stay intact. Sidecars such as
+`report.md.meta.json` can specify `published_time`, `updated_time`, `timezone`,
+`title`, `source_url` and `document_kind`. Invalid operator metadata fails enabled
+ingestion before staging an index. Dates are grounded in explicit source evidence;
+unknown dates remain unknown. Sidecars do not affect article citation line numbers.
 
-```json
-{
-  "title": "River District flood update",
-  "published_time": "2026-09-02",
-  "updated_time": "2026-09-02T14:30:00+07:00",
-  "timezone": "Asia/Bangkok",
-  "source_url": "https://example.org/report",
-  "document_kind": "update",
-  "event_hints": ["September River District incident"]
-}
-```
-
-Unknown fields and impossible configured dates are errors. Existing date forms
-include ISO year/month/day precision, offset timestamps and explicit Thai Buddhist
-Era dates such as `๑ กันยายน พ.ศ. ๒๕๖๙`. Ambiguous slash dates and unanchored relative
-dates remain unknown when extracted. Sidecars take precedence, do not change
-article text or line numbers and are not fetched as web content. Document kinds
-remain `report`, `update`, `retrospective`, `release_note`, `policy`, `other`.
-
-Every Qdrant chunk carries stable `document_id` and `document_revision`, regardless
-of graph mode. Tool arguments refer to that same document identity.
-Content edits change revision; path identity survives chunk splitting. The
-immutable catalog preserves exact original text, revisions, final chunks and
-validated source spans. Legacy internal `episodes`/`chunk_episodes` keys map one
-ready document handle to its final `chunk_ids` and back for temporal-tool
-compatibility; these are not Graphiti nodes or per-chunk extraction. Whole-document
-reads use the published snapshot rather than changed files.
-
-Spans use zero-based half-open character offsets and exact matching quotes;
-Python validates text and computes citation lines. This establishes structural
-provenance, not semantic truth. Cite `[source filename, lines X-Y]`, and label
-sidecar metadata as such. Duplicate content stays separate and does not count as
-independent corroboration.
-
-Dates attach to scoped incident/observation/state mentions. A report may cover
-several events or versions; do not assign every assertion its first date.
-Publication describes source availability and remains distinct from incident,
-observation, validity and ingestion time.
+Graph evidence uses original zero-based half-open character spans and exact quotes.
+Model selectors are explicit IDs, never character offsets. Cached evidence is
+validated again before reuse. Every ordinary chunk retains stable document ID and
+content revision. `read_document` pages immutable original text, not overlapping
+chunk concatenations. `search_articles(document_ids=[...])` filters both dense and
+BM25 branches without changing ranking.
 
 ## Queries and limitations
 
-The additional document tools and filtered search signature are:
+Use `search_document_graph` for related-document discovery, then
+`get_document_relationships`, `read_document` or existing scoped passage search.
+A relationship must improve the evidence for the question before inclusion in an
+answer. It is not automatically a relevant or true answer claim.
 
-```text
-search_document_graph(query, limit=4, offset=0, known_by=None)
-get_document_relationships(document_id, limit=8, offset=0, known_by=None)
-read_document(document_id, offset=0, max_chars=12000)
-search_articles(query, limit=4, document_ids=None)
-```
+Graph-only sectioning prefers paragraph/line/space boundaries. The first section
+and content-ranked samples are extracted once; metadata aggregation is deterministic.
+Cards report `graph_coverage` total/selected/processed sections and completeness.
+Sampling deliberately trades missed links for speed. Complete section processing
+still does not establish complete semantic coverage. Original text is always retained.
 
-Start with document discovery, inspect a returned document's relationships, then
-read original text or search chunks restricted to selected `document_ids`.
-Ordinary corpus-wide dense/BM25 RRF remains available with no filter. The optional
-list of at most 100 IDs applies to both retrieval branches before ranking/limiting; unknown/stale IDs must
-not silently broaden search. Search still returns 1–8 chunks for a 1–4,000
-character query; `read_article_chunk` retains neighbors 0–2 on each side.
+Metadata postings shortlist neighbors, capping common postings at 200. The union
+has at most N times the configured neighbor limit comparisons. Each comparison
+receives bounded relevant original passages from both sides. The graph supports
+`APP_RELATED_SUBJECT`, `APP_SAME_INCIDENT`, `APP_ELABORATES`, `APP_UPDATES`,
+`APP_CORRECTS`, `APP_CONTRADICTS` plus explicit-source `APP_SUMMARIZES` compatibility.
+Edges carry certainty and source evidence. Chronology alone never proves semantic
+links; shared location/topic does not prove incident identity. An absent edge is
+not proof of unrelatedness. Coverage counts report candidate/evaluated/oversized
+pairs and shortlist truncation.
 
-Graph discovery accepts limits 1–8 (default four documents); relationship pages
-accept 1–8 (default eight edges). Their nonnegative offsets count results. Both
-have a 16,000-character serialized metadata budget, so pages may be shorter.
-Document reads accept 1–12,000 characters (default 12,000) and a nonnegative
-character offset. Follow `next_offset` with the same query/filters. Metadata and
-support excerpts can be explicitly shortened; original source reads stay exact.
-This response shortening is separate from the prohibition on truncating extraction
-input. Pagination cannot recover candidate pairs never examined.
-
-Discovery uses lexical document cards plus up to eight Qdrant BM25 chunks, then
-one-hop saved relationships from up to eight seeds. Expansion examines at most
-64 edges and adds at most 32 documents, with truncation disclosed. It performs no
-query embedding or extraction/matching LLM call. Passage `search_articles` retains
-its independent dense/BM25 RRF.
-
-The stored relationships are `APP_RELATED_SUBJECT`, `SAME_INCIDENT`, `ELABORATES`,
-`UPDATES`, `CORRECTS` and `CONTRADICTS`. They carry source support and certainty.
-Subject overlap is weaker than incident identity. Elaboration/update/correction
-edges point from the elaborating/updating/correcting source to its target;
-subject/incident/contradiction links are symmetric in meaning. Certainty is an
-application assessment, not a calibrated probability. Inspect support before
-using a derived relationship in an answer.
-
-Matching uses an inverted metadata index over topics, entity labels, title and
-description, **not exhaustive document pairs**. Each document shortlists at most
-12 neighbors; postings are sorted/capped once per term at 200 documents before
-scoring. Deduplication
-across endpoints means a document can participate in more than 12 comparisons.
-Oversized complete pair payloads are skipped and counted. `relationship_coverage`
-reports `candidate_pairs`, `evaluated_pairs`, `context_exceeded_pairs`,
-`non_exhaustive` and `candidate_limit_reached`. Coverage remains nonexhaustive even
-when no cap was reached; `known_by` withholds generation-wide counts.
-
-Whole-document extraction is cached at `settings.state/document_cache/<key>.json`.
-The key includes source/text/sidecar, local model/endpoints/deployment revision,
-embedding settings, structured format, timezone, output/context/reasoning settings,
-schema/policy, namespace and implementation hashes. Compatible cached extraction
-does not eliminate relationship matching calls. Code changes, including candidate
-policy changes in the ingestion module, can invalidate extraction cache. Cache
-reuse does not make coverage exhaustive or establish graph readiness.
-
-An absent edge does not prove unrelatedness; stored edges do not establish
-complete incident coverage. Chronology
-alone does not establish updates, corrections or contradictions; different counts
-observed on different dates may both be accurate. The graph is a discovery index,
-not a truth adjudicator.
+Graph discovery retains metadata/BM25 seeds and bounded one-hop expansion (8 seeds,
+64 examined edges, 32 added documents). Pages allow 1–8 results with 16000 metadata
+characters; reads allow up to 12000 original characters. Follow returned cursors/
+offsets with identical filters. No query-time model extraction or graph writes occur.
+Pending/failed graph status is explicit; ordinary passage search continues.
 
 ### Publication cutoffs and retained event tools
 
-`known_by` on discovery/relationships restricts source availability. An offset
-instant is inclusive; a date includes the whole configured local day via an
-exclusive next-day bound. Partial publication periods must be definitely before
-the cutoff. Unknown publication dates are excluded and counted. A known later
-update excludes the current revision if earlier wording is unavailable. This is
-not a retained history of all source or database revisions.
+`known_by` filters source availability on both relationship endpoints and supports.
+Unknown publication dates are excluded. Date-only cutoffs include the local day;
+instant cutoffs are inclusive. A revision updated after a cutoff cannot represent
+its earlier wording. Reads and ordinary search do not apply publication cutoffs:
+use document IDs admitted by graph discovery and maintain that constraint.
+Generation-wide coverage counts are withheld from historical queries.
+Unused query date filters accept JSON `null`, empty/whitespace strings, and
+case-insensitive `"None"`/`"null"` strings as no constraint. Prefer JSON `null`;
+requested historical cutoffs must still be supplied as actual dates or offset
+timestamps. Other malformed dates fail instead of broadening retrieval. This
+applies to `known_by`, `event_start`, `event_end` and `valid_at`, not IDs or cursors.
 
-Both endpoints, support and derived descriptions must be visible. Withhold future
-summaries, titles, corrected values and relationship explanations, even if one
-support span predates the cutoff. Raw `read_document` has no `known_by` parameter:
-use admissible discovery results/revisions and maintain the cutoff when reading.
-Likewise an ordinary chunk search alone does not establish historical visibility.
-
-Legacy `search_temporal_documents` and `get_event_timeline` remain available in
-enabled modes with returned event/chunk handles:
-
-```text
-search_temporal_documents("River District flood", seed_chunk_id="<returned UUID>", limit=8)
-get_event_timeline(event_id="<returned event ID>", known_by="2026-09-03")
-search_temporal_documents("road state", event_id="<returned event ID>", valid_at="2026-09-04T12:00:00+07:00")
-```
-
-They retain scoped `[event_start,event_end)` incident windows, explicitly grounded
-`valid_at` state applicability and independent publication cutoffs. Proposals do
-not establish completed states; absent validity bounds remain uncertain. Latest
-observation order does not promote a newly published retrospective to a current
-development. Catalog mentions/event handles retain compatibility without automatic
-Graphiti entities or episodic provenance. Each mention supports a primary
-`evidence_id` plus up to eight additional `evidence_ids` for separate date/header
-text. Catalog `evidence` retains the primary anchor, `evidences` the exact validated
-spans, and `support_chunk_ids` all supporting final chunks. Legacy retrieval/ranking
-uses all those chunks rather than just the first.
-
-Legacy incident matching compares at most 20 representative incidents per mention,
-sending scoped metadata/support without repeated nested temporal evidence. An
-oversized comparison (`context_budget`) leaves identity uncertain/unresolved and
-adds a warning/count instead of aborting graph preparation. At most 20 uncertain
-links are retained. Whole-document extraction caps mentions, topics and entity
-labels at 20 each; relationship extraction caps relations at six per candidate
-pair. These limits are another reason complete input is not exhaustive coverage.
-
-Legacy timelines return at most eight passages, 16,000 passage characters and
-8,000 metadata characters per response. Entry `event_time`, `observation_time`
-and `published_time` retain their values, bounds, precision, timezone and origin
-without nested evidence quotes, keeping full-document quotes from consuming the
-metadata budget and displacing entries. Exact character `support_offsets`,
-`document_id` and `document_revision` locate the original support for
-`read_document`. Returned `support_chunk_ids` lists are capped at eight, with
-`support_chunk_ids_total` and `support_chunk_ids_truncated` disclosing the full
-count and any omission; this does not cap the catalog support used for retrieval.
-Follow `next_cursor` with the same event,
-filters, ordering and limit; rebuilds invalidate generation-scoped IDs/cursors.
-All tools share existing turn/context limits. No query-time extraction/matching
-LLM calls or graph writes. Optional unavailable fallback leads are explicitly
-unfiltered unless validated catalog metadata can satisfy the requested filter.
+Incident enrichment defaults off; enable it explicitly when incident timelines
+are needed. It adds scoped section mentions, attribute-indexed candidate blocking,
+date/scope guards and bounded cached identity comparisons. `search_temporal_documents`
+and `get_event_timeline` retain event/observation/validity/publication distinctions,
+source support and conservative filters. Disabled/partial incident coverage never
+means no incidents. Document relationships require no incident pass.
 
 ## State, recovery and cleanup
 
-`.rag/index.json` selects one coherent Qdrant/graph/catalog generation. Source
-snapshots/catalogs are immutable during chat. Journals and checksummed catalogs
-live under `.rag/generations/<id>/`; enabled publication retains the previous
-coherent manifest/artifacts. There is no distributed database transaction.
+`off` exposes ordinary tools without graph dependencies. With blocking
+`--ingest-only`, `required` preserves the active manifest on graph failure;
+`optional` can publish current passages with explicit unavailability. Chat in both
+enabled modes publishes current passages and enriches in the background, retaining
+the previous coherent snapshot for recovery. Graph failures do not disable ordinary
+retrieval. Old graphs are never substituted as current evidence.
 
-The redesign bumps graph/catalog schema to **2**: rebuild old entity/episode
-generations in a new owned graph, never relabel or mutate the active old graph.
-Old Qdrant collections missing `document_id`/revision require one staged rebuild,
-including mode off. After that payload migration, graph-only changes may reuse
-compatible Qdrant chunks. Publication verifies statuses, identities/revisions,
-edge support, counts, checksums and ownership before replacing the manifest.
-Explicit unprocessed statuses are coverage, not permission to publish unfinished
-artifacts. A ready graph does not promise every document/pair was processed.
+Validated request jobs live in `graph_jobs.sqlite3` (SQLite WAL, FULL synchronous
+writes). Their identity includes actual input, schema/instructions/stage/policy,
+model endpoint/deployment and graph reasoning/output/context settings. Unrelated
+corpus, embedding or candidate settings do not invalidate section results.
+Changed source revisions invalidate affected pair decisions; unrelated pairs reuse
+results. Completed jobs survive interrupted builds, in-flight jobs retry on restart,
+and invalid cache data is recomputed. Old `document_cache` files are unused.
 
-Extraction cache entries are keyed by full content/configuration and revalidated
-before reuse. Changes to source/metadata, schema/prompt, model/deployment revision,
-output/context/reasoning policy invalidate affected entries. A healthy unchanged
-generation reuses state without extraction; a graph rebuild may reuse extraction
-while still performing matching. Do not attach cached or old graph records to
-incompatible current revisions.
+Graph policy 3 rebuilds old graph generations without changing the Qdrant index
+identity. Each build uses an immutable owned graph; provenance, ownership and
+catalog checks precede publication. Chat sessions use the Qdrant fingerprint so
+background completion does not reset history. Keep `.env`, source articles, active
+and previous manifests/catalogs and graph volume together when backing up. Stop
+the application first; never copy a live embedded-Qdrant directory. Test restores
+before relying on backups. State copied to a new location needs deliberate
+workspace identity migration; do not bypass the existing state-root guard.
 
-After an outage, restore service and rerun startup; validate health, ownership,
-schema and catalog support before reuse. To restore a previous generation, stop
-the CLI, back up state and restore the matching manifest, artifacts and inputs.
-Startup validation still applies. Never remove Qdrant's lock or run copied state
-roots concurrently. Independent clones need fresh state/workspace identity.
-
-Owned orphans remain for explicit review. Existing scoped cleanup uses the exact
-32-character hexadecimal generation journal ID:
+Owned orphan cleanup remains explicit:
 
 ```bash
-uv run --extra temporal python -m agent_with_tools.temporal_admin --generation 'REPLACE_WITH_32_HEX_BUILD_ID'
-uv run --extra temporal python -m agent_with_tools.temporal_admin --generation 'REPLACE_WITH_32_HEX_BUILD_ID' --apply
+uv run --extra temporal python -m agent_with_tools.temporal_admin --generation <exact-journal-id>
+# After reviewing that candidate:
+uv run --extra temporal python -m agent_with_tools.temporal_admin --generation <exact-journal-id> --apply
 ```
 
-Cleanup must reject active/retained generations and uncertain ownership. It
-removes only the selected owned graph/artifacts, not global Redis data. Retained
-artifacts/cache and unreferenced Qdrant collections can grow; account for storage.
-Back up `.rag` and the named volume with CLI/service stopped, and verify restores
-in isolation. Do not use global graph deletion or `FLUSHALL`.
+It refuses active/retained generations or ownership mismatches and respects the
+embedded lock. Checkpoint/database/orphan artifacts can grow; retain sufficient
+disk space and archive retired states during maintenance. Do not delete the
+working index or graph volume as a rebuild shortcut.
 
 ## Browser inspection
 
-Select the exact ready `temporal.graph_name` in the active manifest, using the
-[README readiness command](../README.md#visualize-the-published-graph). Never use
-an old graph as a substitute for unavailable current evidence. These read-only
-queries describe the redesigned schema; they have not been live-validated by this
-documentation change.
+Select the exact ready graph in the active manifest, as shown in
+[README](../README.md#visualize-the-published-graph). Browser is at loopback port
+3000; it does not enforce publication cutoffs.
 
-The six relationship meanings use stored labels `APP_RELATED_SUBJECT`,
-`APP_SAME_INCIDENT`, `APP_ELABORATES`, `APP_UPDATES`, `APP_CORRECTS` and
-`APP_CONTRADICTS`. Legacy explicit summary references retain `APP_SUMMARIZES`;
-include that label when inspecting those compatibility links. Edge `evidence`
-and nested document metadata are JSON properties; certainty is `accepted` or
-`uncertain`. Entity label strings on document cards are not Graphiti entity nodes.
-
-For documents including those with no stored edges:
+```cypher
+MATCH (d:AppDocument)-[r]->(other:AppDocument)
+RETURN d, r, other LIMIT 50
+```
 
 ```cypher
 MATCH (d:AppDocument) RETURN d LIMIT 50
 ```
 
-For the graph canvas, return document nodes and relationships:
-
-```cypher
-MATCH (d:AppDocument)-[r]->(other:AppDocument)
-WHERE type(r) IN ['APP_RELATED_SUBJECT', 'APP_SAME_INCIDENT', 'APP_ELABORATES',
-                 'APP_UPDATES', 'APP_CORRECTS', 'APP_CONTRADICTS']
-RETURN d, r, other LIMIT 50
-```
-
-For a table of relationship support and certainty:
-
-```cypher
-MATCH (d:AppDocument)-[r]->(other:AppDocument)
-WHERE type(r) IN ['APP_RELATED_SUBJECT', 'APP_SAME_INCIDENT', 'APP_ELABORATES',
-                 'APP_UPDATES', 'APP_CORRECTS', 'APP_CONTRADICTS']
-RETURN d.source, type(r), other.source, r.certainty, r.evidence LIMIT 50
-```
-
-Inspect document revisions/extraction status and relationship support in property
-panels/catalogs. This is a document relationship view, not a timeline. Sorting by
-publication does not create semantic edges, and raw Browser queries do not apply
-`known_by`. Use application tools for historical visibility. No Graphiti
-entity/episodic nodes or old episode queries are part of the redesigned view.
+Inspect `extraction_status`, document metadata/coverage and relationship
+`evidence`/`certainty`. A readiness marker means the published generation passed
+structural checks, not that every possible relationship was extracted.
 
 ## Validation and model evaluation
 
-Commands below are validation entry points, not a record of checks run for this
-documentation update. Interpret results against the implemented schema and inspect report status;
-earlier stored reports do not validate this redesign.
+Run the full suite, Ruff and ty using the [README commands](../README.md#test-and-evaluate).
+Deterministic checks cover ordinary-result isolation, Unicode offsets, request
+budgets, incremental section/pair reuse, corrupted cache, interruption/resume,
+background failure/cancellation, source revisions, historical visibility and
+source-backed correction discovery. Live FalkorDB tests validate ownership and
+reopen behavior without a model.
 
-```bash
-uv sync --locked
-uv run python -m unittest discover -s tests -v
-uv run python -m evaluations.compare_lexical --output /tmp/lexical-results.json
-uv sync --locked --extra temporal
-ruff check agent_with_tools evaluations/temporal tests/test_temporal*.py
-ty check agent_with_tools evaluations/temporal tests/test_temporal*.py
-RAG_RUN_FALKORDB_TESTS=1 FALKORDB_PORT=6379 uv run --extra temporal python -m unittest tests.test_temporal_integration -v
-uv run --extra temporal python -m evaluations.temporal.smoke --documents 4 --output /tmp/temporal-smoke.json
-uv run --extra temporal python -m evaluations.temporal.evaluate --output /tmp/temporal-evaluation.json
-```
+`evaluations.temporal.graph_benchmark` copies configured articles into isolated
+retained state next to its output report. It runs actual configured models, checks
+cold/reused ingestion, coverage, zero query/reuse extraction and ordinary result
+stability, and records per-stage/model metrics. It never writes production `.rag`
+or articles. Its uniquely owned graph/state are retained for inspection. Legacy
+smoke/evaluation runners explicitly enable incident enrichment. Their synthetic
+labels still require review and do not prove answer quality.
 
-Ruff/ty are separate development tools. Default tests use deterministic graph/model
-fixtures; loopback fixtures need sockets and first-use BM25 may need downloads.
-Real database/model checks are opt-in, require the corresponding service/endpoints
-and use temporary articles/state and unique owned graphs. Model runners accept
-explicit `--host`/`--port`, retain graphs for inspection and do not upload Cloud
-datasets or touch the user's corpus/state.
-
-The frozen evaluation has 24 synthetic documents and 36 cases with unreviewed
-labels. Report failures before retrieval scores. Extend evaluation for all six
-relationships, support/certainty, scoped dates, candidate coverage, oversized
-documents, cache reuse and migration. Compare baseline and graph-assisted retrieval
-at equal context budgets. Retrieval metrics do not prove agent routing or final
-answer support. See the [evaluation notes](../evaluations/temporal/README.md) and
-[acceptance gates](temporal_retrieval_implementation_plan.md#9-implementation-sequence-and-acceptance-gates).
-
-
-Relationship evidence IDs are explicit zero-based selectors, separate from source
-character offsets. An invalid selector triggers one relationship-pair retry; the
-pair is added only after all its spans validate. Repeated invalid selectors fail
-with `error_code: invalid_evidence_id`; journal `model_diagnostics` identifies the
-document pair, selected ID, available span count and attempt, without source text.
-Keep the existing state and rerun ingestion after correcting the model/application;
-no index or graph-volume deletion is needed.
-
-
-Document metadata extraction also supplies explicit bounded evidence IDs and
-retries invalid publication, mention or additional support selectors once.
-All selectors, including cached extraction, validate before document metadata or
-mentions are applied or cached. Persistent failures identify `metadata_provenance`
-and include `document_id`, `evidence_field`, selected ID, span count and attempt
-in safe journal diagnostics. IDs must never be interpreted as character offsets.
-
-The LLM evidence list contains only explicit selector IDs and quotes. Source
-character offsets remain application-owned and are never presented as candidate
-selector values.
-
-
-Local structured extraction includes the JSON schema explicitly in the system
-prompt as well as the API response format, because native schema hints alone may
-not reliably guide every local server. Incident identity decisions reserve at
-most 4,096 output tokens; document extraction retains the configured graph budget.
-The HTTP boundary respects this per-call cap. Truncated output remains rejected.
+Production capacity and answer accuracy require a specified workload/hardware,
+latency/freshness targets and reviewed question/evidence labels. Passing deterministic
+and live smoke tests establishes those tested properties, not arbitrary scale,
+GPU isolation, backup restoration, multi-process service operation or final-answer
+accuracy. Embedded Qdrant remains single-owner by design.

@@ -7,12 +7,15 @@ import unittest
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
+
+from agents.tool_context import ToolContext
 
 from agent_with_tools.document_retrieval import METADATA_BUDGET, DocumentRetrieval
 from agent_with_tools.documents import SCHEMA_VERSION, atomic_json, digest
 from agent_with_tools.temporal import TemporalIntegrityError
 from agent_with_tools.temporal_models import TemporalValue, parse_time
+from agent_with_tools.tools import get_document_relationships, search_document_graph
 
 
 def document(
@@ -144,6 +147,73 @@ def add_event(fixture, doc, number, membership_support=None, **kwargs):
 
 
 class DocumentRetrievalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sdk_graph_tools_accept_unused_date_strings_and_keep_real_cutoffs(
+        self,
+    ):
+        a = document(0, title="Model Context Protocol MCP code execution")
+        b = document(1, title="MCP guide")
+        future = document(2, title="MCP update", published="2026-10-01")
+        fixture = store([a, b, future], [relationship(a, b), relationship(a, future)])
+        fixture.logger = MagicMock()
+
+        async def invoke(tool, arguments):
+            payload = json.dumps(arguments)
+            context = ToolContext(
+                context=fixture,
+                tool_name=tool.name,
+                tool_call_id="test",
+                tool_arguments=payload,
+            )
+            return json.loads(await tool.on_invoke_tool(context, payload))
+
+        for value in (None, "None", "null", "", "  ", " nOnE ", " NULL "):
+            with self.subTest(known_by=value):
+                found = await invoke(
+                    search_document_graph,
+                    {
+                        "query": "Model Context Protocol MCP code execution",
+                        "limit": 4,
+                        "offset": 0,
+                        "known_by": value,
+                    },
+                )
+                self.assertEqual(found["status"], "ok")
+                self.assertEqual(found["documents"][0]["document_id"], a["document_id"])
+                self.assertEqual(found["interpreted_time_filters"], {})
+                related = await invoke(
+                    get_document_relationships,
+                    {
+                        "document_id": found["documents"][0]["document_id"],
+                        "limit": 8,
+                        "offset": 0,
+                        "known_by": value,
+                    },
+                )
+                self.assertEqual(related["status"], "ok")
+                self.assertEqual(len(related["relationships"]), 2)
+
+        for tool, arguments in (
+            (search_document_graph, {"query": "MCP", "limit": 4, "offset": 0}),
+            (
+                get_document_relationships,
+                {
+                    "document_id": a["document_id"],
+                    "limit": 8,
+                    "offset": 0,
+                },
+            ),
+        ):
+            with self.subTest(tool=tool.name):
+                historical = await invoke(tool, {**arguments, "known_by": "2026-09-02"})
+                self.assertIn("known_by", historical["interpreted_time_filters"])
+                ids = {d["document_id"] for d in historical["documents"]}
+                self.assertNotIn(future["document_id"], ids)
+                self.assertIn(b["document_id"], ids)
+                invalid = await invoke(tool, {**arguments, "known_by": "2026-02-30"})
+                self.assertEqual(invalid["status"], "error")
+        # Only the two deliberately invalid dates should reach the error handler.
+        self.assertEqual(fixture.logger.error.call_count, 2)
+
     async def test_event_card_keeps_separate_date_and_incident_supports(self):
         header, incident = "Observed: 2026-09-01", "Flood affected the village."
         text = header + "\n" + incident + "\n"

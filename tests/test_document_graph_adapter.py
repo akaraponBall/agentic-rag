@@ -505,6 +505,44 @@ if __name__ == "__main__":
 
 
 class ExtractionPromptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_graph_jobs_have_bounded_output_budgets(self):
+        from types import SimpleNamespace
+
+        from agent_with_tools.temporal_models import (
+            DocumentExtraction,
+            RelationshipExtraction,
+        )
+
+        adapter = TemporalAdapter(
+            SimpleNamespace(graph_llm_max_tokens=32768), "g", "w", "v", 1
+        )
+        document = {
+            "title": "Article",
+            "description": "A source article",
+            "topics": [],
+            "entities": [],
+            "document_kind": "other",
+            "published_time": None,
+            "publication_evidence_id": None,
+            "mentions": [],
+        }
+        for budget in (2048, 32768):
+            adapter.settings = SimpleNamespace(graph_llm_max_tokens=budget)
+            for schema, value, expected in (
+                (RelationshipExtraction, {"relationships": []}, min(budget, 4096)),
+                (DocumentExtraction, document, min(budget, 4096)),
+            ):
+                with self.subTest(budget=budget, schema=schema.__name__):
+                    client = SimpleNamespace(
+                        generate_response=AsyncMock(return_value=value)
+                    )
+                    with patch.object(adapter, "llm", client, create=True):
+                        await adapter.extract(schema, "Extract", {"text": "source"})
+                    self.assertEqual(
+                        client.generate_response.call_args.kwargs["max_tokens"],
+                        expected,
+                    )
+
     async def test_matching_schema_is_explicit_and_small_budget_reaches_client(self):
         from types import SimpleNamespace
 
@@ -519,11 +557,12 @@ class ExtractionPromptTests(unittest.IsolatedAsyncioTestCase):
             "right_mention_id": "right",
             "explanation": "Distinct incidents",
         }
-        adapter.llm = SimpleNamespace(generate_response=AsyncMock(return_value=value))
-        result = await adapter.extract(
-            MatchDecision, "Compare incidents", {"left": "a", "right": "b"}
-        )
-        call = adapter.llm.generate_response.call_args
+        client = SimpleNamespace(generate_response=AsyncMock(return_value=value))
+        with patch.object(adapter, "llm", client, create=True):
+            result = await adapter.extract(
+                MatchDecision, "Compare incidents", {"left": "a", "right": "b"}
+            )
+        call = client.generate_response.call_args
         self.assertEqual(call.kwargs["max_tokens"], 4096)
         self.assertIn('"left_mention_id"', call.args[0][0].content)
         self.assertIn('"decision"', call.args[0][0].content)

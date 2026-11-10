@@ -9,7 +9,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest.mock import AsyncMock, patch
 
 import httpx2 as httpx
@@ -167,6 +167,21 @@ class Graph:
 
 
 class TimeTests(unittest.TestCase):
+    def test_unused_query_date_strings_and_invalid_dates(self):
+        settings = SimpleNamespace(graph_source_timezone="Asia/Bangkok")
+        for key in ("known_by", "event_start", "event_end", "valid_at"):
+            for value in (None, "None", "null", "", "  ", " NONE ", " NuLl "):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(query_filters(settings, **{key: value}), {})
+            for value in ("2026-02-30", "2026", "yesterday", "nil", 42, False, []):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    query_filters(settings, **{key: value})
+        filters = query_filters(settings, event_start="None", known_by="2026-09-02")
+        self.assertEqual(set(filters), {"known_by"})
+        self.assertEqual(filters["known_by"], parse_time("2026-09-02"))
+        with self.assertRaisesRegex(ValueError, "event_start must precede event_end"):
+            query_filters(settings, event_start="2026-09-03", event_end="2026-09-02")
+
     def test_temporal_settings_validation(self):
         s = Settings(
             "http://fixture/v1",
@@ -329,6 +344,12 @@ class ModelResponseTests(unittest.TestCase):
 
 class TemporalTests(unittest.IsolatedAsyncioTestCase):
     @property
+    def catalog(self) -> dict[str, Any]:
+        value = self.store.temporal_catalog
+        assert value is not None
+        return value
+
+    @property
     def manifest(self):
         return self.store.active_manifest()
 
@@ -349,6 +370,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
             chunk_chars=1000,
             overlap_chars=0,
             temporal_mode="required",
+            graph_event_enrichment=True,
         )
         self.dense = Dense()
         Graph.fail = False
@@ -486,7 +508,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
             for p in self.settings.state.glob("generations/*/journal.json")
         ]
         failure = next(j for j in journals if j["status"] == "failed")
-        self.assertEqual(failure["stage"], "metadata_extraction")
+        self.assertEqual(failure["stage"], "section_extraction")
         self.assertEqual(failure["model_diagnostics"]["completion_tokens"], 4096)
         self.assertNotIn("SECRET_MODEL_OUTPUT", json.dumps(failure))
 
@@ -822,7 +844,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(Graph, "extract", observed):
             await self.store.ingest()
-        catalog = self.store.temporal_catalog
+        catalog = self.catalog
         self.assertEqual(len(received), 5)
         self.assertEqual(set(received), {d["text"] for d in catalog["documents"]})
         self.assertGreater(len(catalog["chunks"]), len(received))
@@ -866,10 +888,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
                 if schema is DocumentExtraction and data["document_text"] == text:
                     calls.append(instruction)
                     self.assertTrue(
-                        all(
-                            set(w) == {"evidence_id", "quote"}
-                            for w in data["evidence_windows"]
-                        )
+                        all(set(w) == {"evidence_id"} for w in data["evidence_windows"])
                     )
                     self.assertEqual(
                         [w["evidence_id"] for w in data["evidence_windows"]],
@@ -896,13 +915,9 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(Graph, "extract", response):
                 await self.store.ingest()
             self.assertEqual(len(calls), 2)
-            self.assertIn("previous extraction", calls[1])
+            self.assertIn("previous response", calls[1])
             source = f"repair-{field}.md"
-            mentions = [
-                m
-                for m in self.store.temporal_catalog["mentions"]
-                if m["source"] == source
-            ]
+            mentions = [m for m in self.catalog["mentions"] if m["source"] == source]
             self.assertEqual(len(mentions), 1)
 
     async def test_metadata_repeated_invalid_selector_preserves_snapshot_and_diagnoses_field(
@@ -941,7 +956,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
         failure = next(
             j for j in journals if j.get("error_code") == "invalid_evidence_id"
         )
-        self.assertEqual(failure["stage"], "metadata_provenance")
+        self.assertEqual(failure["stage"], "section_extraction")
         self.assertEqual(failure["model_diagnostics"]["attempt"], 2)
         self.assertEqual(failure["model_diagnostics"]["evidence_id"], 1741)
         self.assertEqual(
@@ -977,7 +992,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(Graph, "extract", oversized):
             await self.store.ingest()
-        catalog = self.store.temporal_catalog
+        catalog = self.catalog
         doc = next(d for d in catalog["documents"] if d["source"] == "z-initial.md")
         self.assertEqual(doc["extraction_status"], "context_exceeded")
         self.assertEqual(len(catalog["episodes"]), 4)
@@ -1023,12 +1038,12 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
             await self.store.ingest()
         links = [
             r
-            for r in self.store.temporal_catalog["relationships"]
+            for r in self.catalog["relationships"]
             if r["kind"] == "APP_RELATED_SUBJECT"
         ]
         self.assertEqual(len(links), 1)
         self.assertEqual(len(links[0]["evidence"]), 2)
-        self.assertEqual(len(self.store.temporal_catalog["events"]), 2)
+        self.assertEqual(len(self.catalog["events"]), 2)
 
     async def test_event_matching_overflow_keeps_document_graph_ready(self):
         original = Graph.extract
@@ -1040,7 +1055,7 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(Graph, "extract", oversized):
             await self.store.ingest()
-        catalog = self.store.temporal_catalog
+        catalog = self.catalog
         self.assertEqual(catalog["status"], "ready")
         self.assertEqual(len(catalog["episodes"]), 5)
         self.assertGreater(catalog["event_matching_context_exceeded"], 0)
@@ -1064,50 +1079,43 @@ class TemporalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(any("INITIALONLY" in c["text"] for c in result["chunks"]))
         mention = next(
-            m
-            for m in self.store.temporal_catalog["mentions"]
-            if m["source"] == "z-initial.md"
+            m for m in self.catalog["mentions"] if m["source"] == "z-initial.md"
         )
         self.assertGreater(len(mention["support_chunk_ids"]), 1)
         self.assertTrue(set(mention["support_chunk_ids"]) <= set(admitted))
         self.assertEqual(result["events"][0]["event_id"], mention["event_id"])
 
-    async def test_long_document_retains_date_evidence_from_separate_header(self):
+    async def test_long_document_sections_retain_supported_date_and_source_offsets(
+        self,
+    ):
         text = "2026-09-01\nIncident: flood-1\n" + "Context without a date.\n" * 850
         self.write("long.md", None, text)
         original = Graph.extract
+        received = []
 
-        async def full_document(instance, schema, instruction, data):
-            value = await original(instance, schema, instruction, data)
-            if schema is DocumentExtraction and data["document_text"] == text:
-                self.assertGreater(len(text), 16000)
-                # Above 16k the selector list contains individual source lines.
-                mention = value.mentions[0].model_copy(
-                    update={"evidence_id": 1, "evidence_ids": [0]}
-                )
-                return value.model_copy(update={"mentions": [mention]})
-            return value
+        async def section(instance, schema, instruction, data):
+            if schema is DocumentExtraction:
+                received.append(data["document_text"])
+            return await original(instance, schema, instruction, data)
 
-        with patch.object(Graph, "extract", full_document):
+        with patch.object(Graph, "extract", section):
             await self.store.ingest()
-        mention = next(
-            m
-            for m in self.store.temporal_catalog["mentions"]
-            if m["source"] == "long.md"
-        )
+        mention = next(m for m in self.catalog["mentions"] if m["source"] == "long.md")
         self.assertEqual(mention["event_time"]["original"], "2026-09-01")
-        self.assertEqual(len(mention["evidences"]), 2)
-        self.assertEqual(mention["evidence"]["quote"], "Incident: flood-1\n")
+        self.assertNotIn(text, received)
+        self.assertTrue(
+            all(len(v.encode()) <= self.settings.graph_section_bytes for v in received)
+        )
+        for support in mention["evidences"]:
+            Span.model_validate(support).validate_text(text)
+        self.assertIn("2026-09-01", mention["evidence"]["quote"])
+        self.assertIn("Incident: flood-1", mention["evidence"]["quote"])
 
     async def test_full_document_support_does_not_displace_timeline_dates(self):
         text = "Incident: flood-3\nObserved: 2026-10-01\n" + "More details. " * 650
         self.write("large.md", "2026-10-01", text)
         await self.store.ingest()
-        mention = next(
-            m
-            for m in self.store.temporal_catalog["mentions"]
-            if m["source"] == "large.md"
-        )
+        mention = next(m for m in self.catalog["mentions"] if m["source"] == "large.md")
         self.assertGreater(len(mention["event_time"]["evidence"][0]["quote"]), 8000)
         result = await TemporalRetrieval(self.store).timeline(mention["event_id"])
         self.assertEqual(len(result["entries"]), 1)
@@ -1158,7 +1166,11 @@ class RelationshipEvidenceTests(unittest.IsolatedAsyncioTestCase):
             }
             for name in ("a", "b")
         ]
-        catalog = {"documents": docs, "generation_id": "generation", "warnings": []}
+        catalog: dict[str, Any] = {
+            "documents": docs,
+            "generation_id": "generation",
+            "warnings": [],
+        }
         windows = {
             name: [{"start": 0, "end": 3, "quote": "MCP"}] for name in ("a", "b")
         }

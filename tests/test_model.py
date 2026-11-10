@@ -204,7 +204,9 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(status=status, message=message):
                 paths = []
 
-                def handle(request):
+                def handle(
+                    request, paths=paths, status=status, message=message, code=code
+                ):
                     paths.append(request.url.path)
                     return httpx.Response(
                         status, json={"error": {"message": message, "code": code}}
@@ -267,7 +269,7 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 )
 
-                async def responses():
+                async def responses(emitted=emitted, error=error):
                     if emitted:
                         yield "first event"
                     raise error

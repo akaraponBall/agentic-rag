@@ -100,6 +100,7 @@ class Diagnostics(RunHooks[KnowledgeStore]):
     def __init__(self, logger, settings, tool_schemas, activity=None):
         self.logger, self.settings, self.tool_schemas = logger, settings, tool_schemas
         self.tool_calls = 0
+        self.max_tool_calls = getattr(settings, "max_tool_calls", 10)
         self.chunks = set()
         self.activity = activity or (lambda message: None)
         self.model_calls = 0
@@ -141,8 +142,11 @@ class Diagnostics(RunHooks[KnowledgeStore]):
 
     async def on_tool_start(self, context, agent, tool):
         self.tool_calls += 1
-        if self.tool_calls > 10:
-            raise RuntimeError("Per-turn limit of 10 tool calls reached")
+        if self.tool_calls > self.max_tool_calls:
+            raise RuntimeError(
+                f"Per-turn limit of {self.max_tool_calls} tool calls reached "
+                f"(MAX_TOOL_CALLS_PER_TURN={self.max_tool_calls})"
+            )
         name = getattr(tool, "name", "")
         self.activity(
             {
@@ -310,6 +314,7 @@ async def run(args):
     try:
         observability = Observability(logger, settings)
         store = KnowledgeStore(settings, logger)
+        store.background_graph = not args.ingest_only
         try:
             # Invoke the decorated administration tool ourselves, before the agent
             # exists. The model only receives search/read tools during conversation.
@@ -350,7 +355,10 @@ async def run(args):
                         tool.model_dump(mode="json", by_alias=True)
                         for tool in await server.list_tools()
                     )
-                session_key = f"{args.session_id}:{manifest['fingerprint'][:16]}"
+                session_fingerprint = manifest.get(
+                    "qdrant_fingerprint", manifest["fingerprint"]
+                )
+                session_key = f"{args.session_id}:{session_fingerprint[:16]}"
                 session = SQLiteSession(
                     session_key, db_path=settings.state / "conversations.sqlite3"
                 )

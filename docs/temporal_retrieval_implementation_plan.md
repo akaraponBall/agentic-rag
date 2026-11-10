@@ -1,12 +1,22 @@
-# Document graph redesign implementation plan
+# Document graph redesign implementation plan (historical)
 
-The implemented document graph follows this approved redesign of the experimental,
-default-off graph layer. This plan supersedes the earlier per-chunk episode/entity
-plan and records its architecture and remaining acceptance gates. Documentation
-checks do not establish live service or model-quality validation. Existing
-[compatibility reports](temporal_compatibility.md) describe the earlier design;
-they are not evidence that this redesign passes its gates. See
-[operations](temporal_retrieval.md) for configuration, recovery and limitations.
+This plan records the earlier whole-document redesign and its proposed acceptance
+gates. It is retained as design history, not as the current runtime specification.
+The bounded graph pipeline supersedes its whole-document extraction, JSON cache,
+12-neighbor shortlist, startup-only enrichment and session-capability identity:
+
+- Graph-only sections are sampled and aggregated with explicit partial coverage.
+- Validated section, relationship and incident jobs use `graph_jobs.sqlite3`.
+- The default candidate shortlist is four neighbors per document.
+- Chat enriches in the background; `--ingest-only` performs a blocking build.
+- Conversation history uses the Qdrant fingerprint across graph completion.
+
+Use the [implementation details](implementation_details.md#document-graph-enrichment)
+and [operations guide](temporal_retrieval.md) for current behavior and configuration.
+The [redesign validation report](graph_redesign_validation.md) records measured
+checks and remaining quality/capacity decisions. Earlier
+[compatibility reports](temporal_compatibility.md) describe the per-chunk design.
+Neither this plan nor those reports establishes current model answer quality.
 
 ## 1. Decision and invariants
 

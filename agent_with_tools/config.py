@@ -3,6 +3,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
@@ -27,6 +28,7 @@ class Settings:
     context_tokens: int = 32768
     output_tokens: int = 2000
     max_turns: int = 8
+    max_tool_calls: int = 10
     timeout: float = 180
     bm25_language: str = "english"
     reasoning_effort: ReasoningEffort = None
@@ -46,8 +48,42 @@ class Settings:
     graph_query_timeout: float = 5
     graph_source_timezone: str = "Asia/Bangkok"
     graph_deployment_revision: str = ""
+    graph_section_bytes: int = 12000
+    graph_max_sections: int = 4
+    graph_candidate_limit: int = 4
+    graph_evidence_limit: int = 3
+    graph_concurrency: int = 1
+    graph_event_enrichment: bool = False
+    graph_reasoning_effort: ReasoningEffort = "low"
 
     def __post_init__(self):
+        for name, value in (
+            ("MAX_MODEL_CALLS_PER_TURN", self.max_turns),
+            ("MAX_TOOL_CALLS_PER_TURN", self.max_tool_calls),
+        ):
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
+        for name, minimum, maximum in (
+            ("graph_section_bytes", 512, 16000),
+            ("graph_max_sections", 1, 128),
+            ("graph_candidate_limit", 1, 32),
+            ("graph_evidence_limit", 1, 8),
+            ("graph_concurrency", 1, 8),
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or not minimum <= value <= maximum:
+                raise ValueError(f"{name} must be an integer {minimum}..{maximum}.")
+        if self.graph_reasoning_effort not in {
+            None,
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+        }:
+            raise ValueError(
+                "RAG_GRAPH_REASONING_EFFORT must be blank, none, minimal, low, medium or high."
+            )
         if self.temporal_mode not in {"off", "optional", "required"}:
             raise ValueError("RAG_TEMPORAL_MODE must be off, optional, or required.")
         if not 1 <= self.falkordb_port <= 65535:
@@ -129,7 +165,8 @@ class Settings:
             batch_size=int(os.getenv("RAG_BATCH_SIZE", "16")),
             context_tokens=int(os.getenv("TOTAL_CONTEXT_LENGTH", "32768")),
             output_tokens=int(os.getenv("OUTPUT_TOKENS_PER_TURN", "2000")),
-            max_turns=int(os.getenv("TOOL_RETRIES_PER_TURN", "8")),
+            max_turns=int(os.getenv("MAX_MODEL_CALLS_PER_TURN", "8")),
+            max_tool_calls=int(os.getenv("MAX_TOOL_CALLS_PER_TURN", "10")),
             timeout=float(os.getenv("TURN_TIMEOUT", "180")),
             bm25_language=os.getenv("RAG_BM25_LANGUAGE", "english"),
             bm25_mode=os.getenv("RAG_BM25_MODE", "bilingual"),
@@ -159,6 +196,19 @@ class Settings:
                 "RAG_GRAPH_SOURCE_TIMEZONE", "Asia/Bangkok"
             ),
             graph_deployment_revision=os.getenv("RAG_GRAPH_DEPLOYMENT_REVISION", ""),
+            graph_section_bytes=int(os.getenv("RAG_GRAPH_SECTION_BYTES", "12000")),
+            graph_max_sections=int(os.getenv("RAG_GRAPH_MAX_SECTIONS", "4")),
+            graph_candidate_limit=int(os.getenv("RAG_GRAPH_CANDIDATE_LIMIT", "4")),
+            graph_evidence_limit=int(os.getenv("RAG_GRAPH_EVIDENCE_LIMIT", "3")),
+            graph_concurrency=int(os.getenv("RAG_GRAPH_CONCURRENCY", "1")),
+            graph_event_enrichment=os.getenv("RAG_GRAPH_EVENT_ENRICHMENT", "false")
+            .strip()
+            .lower()
+            == "true",
+            graph_reasoning_effort=cast(
+                ReasoningEffort,
+                os.getenv("RAG_GRAPH_REASONING_EFFORT", "low").strip().lower() or None,
+            ),
         )
         if settings.bm25_mode not in {"bilingual", "legacy"}:
             raise ValueError("RAG_BM25_MODE must be bilingual or legacy.")

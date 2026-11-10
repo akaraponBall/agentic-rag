@@ -61,6 +61,8 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
                     root / "articles",
                     root / "state",
                     temporal_mode=mode,
+                    max_turns=6,
+                    max_tool_calls=24,
                 )
                 store = SimpleNamespace(close=AsyncMock())
                 terminal = MagicMock()
@@ -113,6 +115,10 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     observability.run_turn.call_args.kwargs["max_turns"],
                     settings.max_turns,
+                )
+                self.assertEqual(
+                    observability.run_turn.call_args.kwargs["hooks"].max_tool_calls,
+                    settings.max_tool_calls,
                 )
                 store.close.assert_awaited_once()
                 observability.close.assert_awaited_once()
@@ -460,7 +466,8 @@ class CliIntegrationTests(unittest.TestCase):
                     REASONING_EFFORT="low",
                     TOTAL_CONTEXT_LENGTH="32768",
                     OUTPUT_TOKENS_PER_TURN="2000",
-                    TOOL_RETRIES_PER_TURN="8",
+                    MAX_MODEL_CALLS_PER_TURN="8",
+                    MAX_TOOL_CALLS_PER_TURN="10",
                     RAG_CHUNK_CHARS="1000",
                     RAG_OVERLAP_CHARS="200",
                     RAG_BATCH_SIZE="16",
@@ -565,7 +572,7 @@ class CliIntegrationTests(unittest.TestCase):
                     input="Test the step limit\n/exit\n",
                     text=True,
                     capture_output=True,
-                    env=env | {"TOOL_RETRIES_PER_TURN": "1"},
+                    env=env | {"MAX_MODEL_CALLS_PER_TURN": "1"},
                     cwd=ROOT,
                     timeout=120,
                 )

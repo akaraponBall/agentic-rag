@@ -5,10 +5,10 @@ import json
 import posixpath
 import re
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
-from pathlib import Path
+from time import perf_counter
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 from .documents import (
     SCHEMA_VERSION,
@@ -18,9 +18,10 @@ from .documents import (
     load_catalog,
     validate_catalog,
 )
+from .graph_jobs import GraphJobs, endpoint_identity
+from .graph_sections import extract_document, sections
 from .temporal import TemporalAdapter, TemporalModelError, safe_failure
 from .temporal_models import (
-    DocumentExtraction,
     MatchDecision,
     RelationshipExtraction,
     Span,
@@ -28,7 +29,7 @@ from .temporal_models import (
     parse_time,
 )
 
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 
 
 def source_span(evidence_id, evidence_windows, chunk):
@@ -51,16 +52,6 @@ def source_span(evidence_id, evidence_windows, chunk):
     )
 
 
-def endpoint_identity(value):
-    url = urlsplit(value)
-    host = url.hostname or ""
-    if ":" in host:
-        host = "[" + host + "]"
-    if url.port:
-        host += ":" + str(url.port)
-    return urlunsplit((url.scheme, host, url.path, "", ""))
-
-
 def graph_identity(settings, records, chunks, dimension):
     return digest(
         canonical(
@@ -77,20 +68,16 @@ def graph_identity(settings, records, chunks, dimension):
                 "timezone": settings.graph_source_timezone,
                 "tokens": settings.graph_llm_max_tokens,
                 "context": settings.context_tokens,
-                "reasoning_effort": settings.reasoning_effort,
+                "reasoning_effort": settings.graph_reasoning_effort,
                 "graphiti": "0.31.2",
                 "schema": SCHEMA_VERSION,
                 "policy": POLICY_VERSION,
                 "namespace": settings.graph_namespace,
-                "implementation": {
-                    filename: digest(Path(__file__).with_name(filename).read_text())
-                    for filename in (
-                        "temporal.py",
-                        "temporal_models.py",
-                        "temporal_ingestion.py",
-                        "documents.py",
-                    )
-                },
+                "sections": settings.graph_section_bytes,
+                "max_sections": settings.graph_max_sections,
+                "candidates": settings.graph_candidate_limit,
+                "evidence": settings.graph_evidence_limit,
+                "events": settings.graph_event_enrichment,
             }
         )
     )
@@ -122,31 +109,8 @@ def grounded_time(value, zone, evidence=()):
     return TemporalValue(timezone=zone).model_dump(mode="json")
 
 
-def document_windows(text):
-    """Evidence selectors only: extraction always receives the entire document."""
-    spans = []
-    if len(text) <= 16000:
-        spans.append({"start": 0, "end": len(text), "quote": text})
-    offset = 0
-    for line in text.splitlines(keepends=True):
-        for start in range(0, len(line), 2000):
-            quote = line[start : start + 2000]
-            if quote.strip():
-                spans.append(
-                    {
-                        "start": offset + start,
-                        "end": offset + start + len(quote),
-                        "quote": quote,
-                    }
-                )
-        offset += len(line)
-    return spans
-
-
-def candidate_pairs(documents, limit=12):
+def candidate_pairs(documents, limit=4):
     """Inverted index shortlist; no publication-date exclusion or all-pairs LLM pass."""
-    from collections import defaultdict
-
     postings = defaultdict(set)
     terms = {}
     for doc in documents:
@@ -179,10 +143,12 @@ def candidate_pairs(documents, limit=12):
     return sorted(pairs), truncated
 
 
-async def build_relationships(adapter, catalog, windows):
+async def build_relationships(adapter, catalog, windows, *, settings=None, jobs=None):
     ready = [d for d in catalog["documents"] if d["extraction_status"] == "ready"]
     docs = {d["document_id"]: d for d in ready}
-    pairs, truncated = candidate_pairs(ready)
+    pairs, truncated = candidate_pairs(
+        ready, settings.graph_candidate_limit if settings else 4
+    )
     catalog["relationship_coverage"] = {
         "candidate_pairs": len(pairs),
         "evaluated_pairs": 0,
@@ -198,15 +164,43 @@ async def build_relationships(adapter, catalog, windows):
     for left_id, right_id in pairs:
         catalog["build_stage"] = "relationship_matching"
         left, right = docs[left_id], docs[right_id]
+        selected = {}
+        for doc, other in ((left, right), (right, left)):
+            terms = set(other["topics"] + other["entities"])
+            terms |= set(re.findall(r"[\w-]{3,}", other["title"].casefold()))
+            ranked = sorted(
+                windows[doc["document_id"]],
+                key=lambda w: (
+                    -sum(term.casefold() in w["quote"].casefold() for term in terms),
+                    w["start"],
+                ),
+            )
+            selected[doc["document_id"]] = ranked[
+                : settings.graph_evidence_limit if settings else 3
+            ]
+
+        def validate_relationships(value, left=left, right=right, selected=selected):
+            for relation in value.relationships:
+                for doc, evidence_id in (
+                    (left, relation.left_evidence_id),
+                    (right, relation.right_evidence_id),
+                ):
+                    source_span(
+                        evidence_id,
+                        selected[doc["document_id"]],
+                        {"text": doc["text"], "char_start": 0},
+                    )
+
         data = {
             side: {
                 "document_id": doc["document_id"],
+                "document_revision": doc["document_revision"],
                 "title": doc["title"],
                 "description": doc["description"],
                 "published_time": doc["published_time"],
                 "evidence_windows": [
                     {"evidence_id": i, "quote": span["quote"]}
-                    for i, span in enumerate(windows[doc["document_id"]])
+                    for i, span in enumerate(selected[doc["document_id"]])
                 ],
             }
             for side, doc in (("left", left), ("right", right))
@@ -215,8 +209,7 @@ async def build_relationships(adapter, catalog, windows):
         evaluated = False
         for attempt in range(2):
             try:
-                extracted = await adapter.extract(
-                    RelationshipExtraction,
+                instruction = (
                     "Identify supported DOCUMENT-to-DOCUMENT relationships. Return no relationships when unsupported. "
                     "Choose APP_RELATED_SUBJECT for substantive shared subject, APP_SAME_INCIDENT for the same specific incident, "
                     "APP_ELABORATES for added explanation, APP_UPDATES for actual reported developments, "
@@ -231,9 +224,21 @@ async def build_relationships(adapter, catalog, windows):
                         "Your previous response used a nonexistent evidence ID. Recheck BOTH lists and return only supported relationships, or an empty list."
                         if attempt
                         else ""
-                    ),
-                    data,
+                    )
                 )
+                if jobs:
+                    extracted = await jobs.extract(
+                        adapter,
+                        RelationshipExtraction,
+                        instruction,
+                        data,
+                        validate_relationships,
+                        "relationship_matching",
+                    )
+                else:
+                    extracted = await adapter.extract(
+                        RelationshipExtraction, instruction, data
+                    )
                 pending = []
                 for relation in extracted.relationships:
                     evidence = []
@@ -244,7 +249,7 @@ async def build_relationships(adapter, catalog, windows):
                         try:
                             span = source_span(
                                 evidence_id,
-                                windows[doc["document_id"]],
+                                selected[doc["document_id"]],
                                 {"text": doc["text"], "char_start": 0},
                             )
                         except TemporalModelError as error:
@@ -268,7 +273,7 @@ async def build_relationships(adapter, catalog, windows):
                     catalog["relationship_coverage"]["context_exceeded_pairs"] += 1
                     pending = []
                     break
-                if error.code != "invalid_evidence_id" or attempt:
+                if error.code != "invalid_evidence_id" or attempt or jobs:
                     raise
         catalog["relationship_coverage"]["evaluated_pairs"] += int(evaluated)
         for relation, evidence in pending:
@@ -289,93 +294,22 @@ async def build_relationships(adapter, catalog, windows):
             )
     if catalog["relationship_coverage"]["context_exceeded_pairs"]:
         catalog["warnings"].append(
-            "Some relationship comparisons exceeded context; their complete sources were not truncated."
+            "Some relationship comparisons exceeded context; their bounded evidence was not accepted."
         )
 
 
-async def build_catalog(adapter, catalog, settings):
-    """Understand complete documents, then reconcile events and document links."""
+async def build_catalog(adapter, catalog, settings, jobs):
+    """Understand bounded source sections, then reconcile events and document links."""
     mentions: list[dict[str, Any]] = []
     windows = {}
     for doc in catalog["documents"]:
-        catalog["build_stage"] = "metadata_extraction"
+        catalog["build_stage"] = "section_extraction"
         zone = doc["sidecar"].get("timezone") or settings.graph_source_timezone
-        evidence_windows = document_windows(doc["text"])
-        windows[doc["document_id"]] = evidence_windows
-        data = {
-            "document_text": doc["text"],
-            "sidecar": doc["sidecar"],
-            "evidence_windows": [
-                {"evidence_id": i, "quote": span["quote"]}
-                for i, span in enumerate(evidence_windows)
-            ],
-        }
-        instruction = (
-            "Read this COMPLETE document and create a distinctive index card: title, description, topics, entities, document_kind. "
-            "Extract explicitly supported publication metadata and bounded incident/development mentions. "
-            "Copy evidence_id fields from the provided evidence_windows, never start/end character offsets. "
-            f"Every evidence ID must be between 0 and {len(evidence_windows) - 1} inclusive. "
-            "Use null for publication_evidence_id when unsupported and omit unsupported mentions. "
-            "For each mention, evidence_id describes the incident; evidence_ids can add separate supporting headers/dates. "
-            "Do not turn broad topics into incidents. Retain release branch, jurisdiction, and location scope. "
-            "incident_date identifies the incident; observation_date describes a development. "
-            "Only extract valid_from/valid_until for explicitly established world-state intervals, never proposals. "
-            "Use ISO dates only if supported, otherwise null or empty. A retrospective publication is not a new incident. "
-            "Publication evidence must be a publication header, never a sidecar or event date."
-        )
-        cache_key = graph_identity(
-            settings, [{k: doc[k] for k in ("source", "text", "sidecar")}], [], 0
-        )
-        cache_path = settings.state / "document_cache" / (cache_key + ".json")
         try:
-            for attempt in range(2):
-                catalog["build_stage"] = "metadata_extraction"
-                if attempt == 0 and cache_path.exists():
-                    extracted = DocumentExtraction.model_validate_json(
-                        cache_path.read_text(encoding="utf-8")
-                    )
-                else:
-                    repair = (
-                        " Your previous extraction selected a nonexistent evidence ID. "
-                        "Recheck publication_evidence_id, every mention evidence_id, and every additional evidence_ids entry. "
-                        "Return only IDs explicitly listed in evidence_windows; do not copy character offsets."
-                        if attempt
-                        else ""
-                    )
-                    extracted = await adapter.extract(
-                        DocumentExtraction, instruction + repair, data
-                    )
-                catalog["build_stage"] = "metadata_provenance"
-                # Validate the complete response before changing document metadata,
-                # appending mentions or caching anything from this attempt.
-                selectors = [
-                    ("publication_evidence_id", extracted.publication_evidence_id)
-                ]
-                for mention in extracted.mentions:
-                    selectors.append(("mention_evidence_id", mention.evidence_id))
-                    selectors.extend(
-                        ("mention_additional_evidence_id", value)
-                        for value in mention.evidence_ids
-                    )
-                try:
-                    for field, evidence_id in selectors:
-                        if evidence_id is not None:
-                            source_span(
-                                evidence_id,
-                                evidence_windows,
-                                {"text": doc["text"], "char_start": 0},
-                            )
-                    break
-                except TemporalModelError as error:
-                    error.diagnostics.update(
-                        {
-                            "document_id": doc["document_id"],
-                            "evidence_field": field,
-                            "attempt": attempt + 1,
-                        }
-                    )
-                    if error.code != "invalid_evidence_id" or attempt:
-                        raise
+            extracted, evidence_windows = await extract_document(
+                adapter, doc, settings, jobs
+            )
+            windows[doc["document_id"]] = list(sections(doc["text"], 2000))
         except TemporalModelError as error:
             if error.code != "context_budget":
                 raise
@@ -383,9 +317,15 @@ async def build_catalog(adapter, catalog, settings):
             catalog["warnings"].append(
                 "Document "
                 + doc["document_id"]
-                + " exceeds the complete-document extraction context; Qdrant remains available."
+                + " has no processable graph sections; Qdrant remains available."
             )
             continue
+        if not doc["graph_coverage"]["complete"]:
+            catalog["warnings"].append(
+                "Graph section coverage is partial for "
+                + doc["document_id"]
+                + "; absence of a relationship is not proof of unrelatedness."
+            )
         catalog["build_stage"] = "metadata_provenance"
         whole = {"text": doc["text"], "char_start": 0}
         if extracted.publication_evidence_id is not None:
@@ -428,7 +368,15 @@ async def build_catalog(adapter, catalog, settings):
                     **mention.model_dump(),
                     "evidence": span.model_dump(),
                     "evidences": [support.model_dump() for support in supports],
-                    "mention_id": catalog["generation_id"] + ":" + uuid.uuid4().hex,
+                    "mention_id": digest(
+                        canonical(
+                            [
+                                doc["document_id"],
+                                doc["document_revision"],
+                                mention.model_dump(),
+                            ]
+                        )
+                    ),
                     "document_id": doc["document_id"],
                     "document_revision": doc["document_revision"],
                     "chunk_id": next(
@@ -448,10 +396,14 @@ async def build_catalog(adapter, catalog, settings):
                     ),
                 }
             )
-        atomic_json(cache_path, extracted.model_dump(mode="json"))
+    if not settings.graph_event_enrichment:
+        catalog["warnings"].append(
+            "Incident enrichment is disabled; document relationship discovery remains available."
+        )
     # Deterministic corpus-wide reconciliation, independent of filename ingestion
     # order. Graphiti Entity merges never authorize membership.
     representatives = {}
+    representative_postings = defaultdict(list)
     catalog["build_stage"] = "event_matching"
     publication = {
         d["document_id"]: d["published_time"]["upper"] for d in catalog["documents"]
@@ -466,11 +418,16 @@ async def build_catalog(adapter, catalog, settings):
             m["evidence"]["start"],
         ),
     ):
-        candidates = list(representatives.items())[:20]
-        if len(representatives) > 20:
-            catalog["warnings"].append(
-                "Event candidate budget exhausted; some relationships remain unresolved."
-            )
+        candidate_terms = set(re.findall(r"\w+", mention["subject"].casefold()))
+        candidate_ids = set()
+        for term in candidate_terms:
+            candidate_ids.update(representative_postings[term][:200])
+        candidates = [
+            (event_id, representatives[event_id])
+            for event_id in sorted(candidate_ids)[: settings.graph_candidate_limit]
+        ]
+        if len(candidate_ids) > settings.graph_candidate_limit:
+            catalog["event_candidates_truncated"] = True
         accepted = None
         membership_support = [mention["document_id"]]
         for event_id, other in candidates:
@@ -508,22 +465,36 @@ async def build_catalog(adapter, catalog, settings):
                 "evidence",
                 "evidences",
             )
+            instruction = (
+                "Decide whether these source mentions describe the same specific incident or release. "
+                "A shared city, agency, topic, or publication date is insufficient. "
+                "Require positive identity evidence; otherwise uncertain. Return the supplied mention IDs verbatim to reference their validated source spans. "
+                "Retain scope and distinguish repeated incidents. Do not infer updates/corrections from sequence."
+            )
+            data = {
+                side: {
+                    k: value[k]
+                    for k in keys
+                    if k in value and (k != "evidence" or "evidences" not in value)
+                }
+                for side, value in (("left", mention), ("right", other))
+            }
+
+            def validate_match(value, mention=mention, other=other):
+                if (
+                    value.left_mention_id != mention["mention_id"]
+                    or value.right_mention_id != other["mention_id"]
+                ):
+                    raise ValueError("Event match invented source mention IDs")
+
             try:
-                decision = await adapter.extract(
+                decision = await jobs.extract(
+                    adapter,
                     MatchDecision,
-                    "Decide whether these source mentions describe the same specific incident or release. "
-                    "A shared city, agency, topic, or publication date is insufficient. "
-                    "Require positive identity evidence; otherwise uncertain. Return the supplied mention IDs verbatim to reference their validated source spans. "
-                    "Retain scope and distinguish repeated incidents. Do not infer updates/corrections from sequence.",
-                    {
-                        side: {
-                            k: value[k]
-                            for k in keys
-                            if k in value
-                            and (k != "evidence" or "evidences" not in value)
-                        }
-                        for side, value in (("left", mention), ("right", other))
-                    },
+                    instruction,
+                    data,
+                    validate_match,
+                    "incident_matching",
                 )
             except TemporalModelError as error:
                 if error.code != "context_budget":
@@ -563,10 +534,19 @@ async def build_catalog(adapter, catalog, settings):
         if accepted is None:
             accepted = catalog["generation_id"] + ":" + uuid.uuid4().hex
             representatives[accepted] = mention
+            for term in candidate_terms:
+                if len(representative_postings[term]) < 200:
+                    representative_postings[term].append(accepted)
+                else:
+                    catalog["event_candidates_truncated"] = True
             catalog["events"][accepted] = {"event_id": accepted}
         mention["event_id"] = accepted
         mention["membership_support"] = membership_support
         catalog["mentions"].append(mention)
+    if catalog.get("event_candidates_truncated"):
+        catalog["warnings"].append(
+            "Incident candidate budget reached; some memberships remain unresolved."
+        )
     if catalog.get("event_matching_context_exceeded"):
         catalog["warnings"].append(
             "Some incident identity comparisons exceeded context; those memberships remain unresolved."
@@ -575,7 +555,7 @@ async def build_catalog(adapter, catalog, settings):
         doc["events"] = [
             m for m in catalog["mentions"] if m["document_id"] == doc["document_id"]
         ]
-    await build_relationships(adapter, catalog, windows)
+    await build_relationships(adapter, catalog, windows, settings=settings, jobs=jobs)
     for doc in catalog["documents"]:
         if doc["extraction_status"] != "ready":
             continue
@@ -634,7 +614,9 @@ async def build_catalog(adapter, catalog, settings):
     catalog.pop("build_stage", None)
 
 
-async def prepare_generation(store, manifest, previous, records, workspace):
+async def prepare_generation(
+    store, manifest, previous, records, workspace, *, defer=False
+):
     s = store.settings
     chunks = store.collection_chunks(manifest["collection"])
     # Qdrant may be reused for a graph-only change. Its actual final IDs are the
@@ -695,13 +677,23 @@ async def prepare_generation(store, manifest, previous, records, workspace):
     # Preserve a clean immutable fallback before any model output is applied.
     fallback = json.loads(canonical(catalog))
     validate_catalog(catalog, chunks)
+    jobs = None
+    started = perf_counter()
     try:
-        adapter = factory(s, name, workspace, generation, dimension)
-        async with asyncio.timeout(s.graph_build_timeout):
-            await adapter.open()
-            await adapter.initialize()
-            await build_catalog(adapter, catalog, s)
+        if defer:
+            catalog["status"] = "pending"
+            catalog["warnings"].append(
+                "Graph enrichment is pending; ordinary passage retrieval is available."
+            )
+        else:
+            jobs = GraphJobs(s)
+            adapter = factory(s, name, workspace, generation, dimension)
+            async with asyncio.timeout(s.graph_build_timeout):
+                await adapter.open()
+                await adapter.initialize()
+                await build_catalog(adapter, catalog, s, jobs)
     except BaseException as error:
+        model_metrics = getattr(adapter, "model_metrics", {})
         if adapter:
             await adapter.close()
         adapter = None
@@ -716,6 +708,9 @@ async def prepare_generation(store, manifest, previous, records, workspace):
                 if isinstance(error, TemporalModelError)
                 else {},
                 "stage": catalog.get("build_stage", "connection_or_initialization"),
+                "duration_seconds": perf_counter() - started,
+                "jobs": jobs.metrics if jobs else {},
+                "model": model_metrics,
             },
         )
         if not isinstance(error, Exception) or s.temporal_mode == "required":
@@ -734,6 +729,11 @@ async def prepare_generation(store, manifest, previous, records, workspace):
             },
         )
         catalog = fallback
+    finally:
+        if jobs:
+            catalog["build_metrics"] = jobs.metrics
+            catalog["model_metrics"] = getattr(adapter, "model_metrics", {})
+            jobs.close()
     path = directory / "sources.json"
     atomic_json(path, catalog)
     status = catalog["status"]
@@ -750,5 +750,16 @@ async def prepare_generation(store, manifest, previous, records, workspace):
         "schema_version": SCHEMA_VERSION,
         "retrieval_policy_version": POLICY_VERSION,
     }
-    atomic_json(directory / "journal.json", journal | {"status": status})
+    # Preserve failure diagnostics already written above, including optional mode.
+    if status != "unavailable":
+        atomic_json(
+            directory / "journal.json",
+            journal
+            | {
+                "status": status,
+                "duration_seconds": perf_counter() - started,
+                "jobs": catalog.get("build_metrics", {}),
+                "model": catalog.get("model_metrics", {}),
+            },
+        )
     return temporal, catalog, adapter, False
