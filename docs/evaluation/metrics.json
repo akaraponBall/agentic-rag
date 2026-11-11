@@ -1,0 +1,3118 @@
+{
+  "definitions": {
+    "required_source_recall": "Fraction of reference source files with validated original text retrieved; not semantic relevance.",
+    "required_source_precision_proxy": "Fraction of retrieved source files named by references; alternative relevant sources can be penalized.",
+    "strict_reference_quote_coverage": "Fraction of literal support quotes entirely covered by validated retrieved source spans; strict proxy, not semantic fact coverage.",
+    "citation_source_range_resolvability": "Recognized square-bracket filename/line references whose named file and logical line bounds exist; semicolon-separated sources, ampersand/comma-separated ranges and singular lines count separately; not entailment. Bare attributions are outside this parser.",
+    "citation_range_seen_rate": "Recognized citation line ranges covered by validated tool source spans, with partial boundary lines counted and a terminal empty line admitted only when evidence reaches EOF; not entailment.",
+    "response_seconds": "Harness request-to-final-output wall time; startup excluded; failed attempts retained separately.",
+    "p90": "Nearest-rank p90, ceil(0.90*n)-th sorted observation."
+  },
+  "case_metrics": [
+    {
+      "id": "Q01",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 12.090053572002944,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "Introducing to Model Context Protocol.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "Code execution with MCP.md",
+        "Introducing to Model Context Protocol.md"
+      ],
+      "required_source_precision_proxy": 0.5,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "Introducing to Model Context Protocol.md",
+          "quote": "developers can either expose their data through MCP servers or build AI applications (MCP clients) that connect to these servers.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 6,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 11520,
+      "unique_source_characters": 7527,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1,
+        "read_article_chunk": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q01",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 14.426290760002303,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "Introducing to Model Context Protocol.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "Code execution with MCP.md",
+        "Introducing to Model Context Protocol.md"
+      ],
+      "required_source_precision_proxy": 0.5,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "Introducing to Model Context Protocol.md",
+          "quote": "developers can either expose their data through MCP servers or build AI applications (MCP clients) that connect to these servers.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 6,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 11520,
+      "unique_source_characters": 7527,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1,
+        "read_article_chunk": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 1,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[Introducing to Model Context Protocol.md, lines 19-20]",
+          "reference": "Introducing to Model Context Protocol.md, lines 19-20",
+          "source": "Introducing to Model Context Protocol.md",
+          "first_line": 19,
+          "last_line": 20,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q02",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 18.903502355002274,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "building-effective-agents-2024.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "building-effective-agents-2024.md",
+        "effective_context_engineering.md"
+      ],
+      "required_source_precision_proxy": 0.5,
+      "discovered_metadata_source_count": 4,
+      "discovered_metadata_sources": [
+        "building-effective-agents-2024.md",
+        "effective-context-engineering-2025.md",
+        "effective_context_engineering.md",
+        "llm-powered-autonomous-agents-2023.md"
+      ],
+      "required_source_metadata_recall": 1.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Workflows** orchestrate LLMs and tools through predefined code paths.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Agents** are systems in which the LLM dynamically directs its own process and tool use.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 13,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 22371,
+      "unique_source_characters": 10905,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_document_graph": 1,
+        "search_articles": 1,
+        "read_article_chunk": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 1,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q02",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 26.540533331000915,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "building-effective-agents-2024.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "building-effective-agents-2024.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Workflows** orchestrate LLMs and tools through predefined code paths.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Agents** are systems in which the LLM dynamically directs its own process and tool use.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 12,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 20361,
+      "unique_source_characters": 9370,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 3
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 2,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[building-effective-agents-2024.md, lines 28-46 & 105-122]",
+          "reference": "building-effective-agents-2024.md, lines 28-46 & 105-122",
+          "source": "building-effective-agents-2024.md",
+          "first_line": 28,
+          "last_line": 46,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[building-effective-agents-2024.md, lines 28-46 & 105-122]",
+          "reference": "building-effective-agents-2024.md, lines 28-46 & 105-122",
+          "source": "building-effective-agents-2024.md",
+          "first_line": 105,
+          "last_line": 122,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q03",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 23.334968170998764,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "bitter-lesson-2019.md",
+          "quote": "Identification of **search** and **learning** as the two classes of methods that appear to scale arbitrarily with computation.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "bitter-lesson-2019.md",
+          "quote": "the exponentially falling cost per unit of computation",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 5,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 8182,
+      "unique_source_characters": 7782,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 2,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[bitter-lesson-2019.md, lines 37-54]",
+          "reference": "bitter-lesson-2019.md, lines 37-54",
+          "source": "bitter-lesson-2019.md",
+          "first_line": 37,
+          "last_line": 54,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[bitter-lesson-2019.md, lines 61-80]",
+          "reference": "bitter-lesson-2019.md, lines 61-80",
+          "source": "bitter-lesson-2019.md",
+          "first_line": 61,
+          "last_line": 80,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q03",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 24.976472468999418,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "bitter-lesson-2019.md",
+          "quote": "Identification of **search** and **learning** as the two classes of methods that appear to scale arbitrarily with computation.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "bitter-lesson-2019.md",
+          "quote": "the exponentially falling cost per unit of computation",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 6228,
+      "unique_source_characters": 6228,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q04",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 14.402422164999734,
+      "required_source_count": 1,
+      "required_sources_retrieved": [],
+      "required_source_recall": 0.0,
+      "retrieved_source_count": 0,
+      "retrieved_sources": [],
+      "required_source_precision_proxy": null,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.0,
+      "reference_quotes": [
+        {
+          "source": "illustrated-transformer-2018.md",
+          "quote": "Scores are query-key dot products, divided by $\\sqrt{64} = 8$ for more stable gradients and passed through a softmax.",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 0,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 0,
+      "unique_source_characters": 0,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {},
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q04",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 16.031718071000796,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "illustrated-transformer-2018.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "illustrated-transformer-2018.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "illustrated-transformer-2018.md",
+          "quote": "Scores are query-key dot products, divided by $\\sqrt{64} = 8$ for more stable gradients and passed through a softmax.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 6795,
+      "unique_source_characters": 6595,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 2,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[illustrated-transformer-2018.md, lines 46-60]",
+          "reference": "illustrated-transformer-2018.md, lines 46-60",
+          "source": "illustrated-transformer-2018.md",
+          "first_line": 46,
+          "last_line": 60,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[illustrated-transformer-2018.md, lines 73-90]",
+          "reference": "illustrated-transformer-2018.md, lines 73-90",
+          "source": "illustrated-transformer-2018.md",
+          "first_line": 73,
+          "last_line": 90,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q05",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 10.994403443997726,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "a simple heuristic that scores machines for pending jobs, framed as two-dimensional vector bin packing over CPU and memory",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "recovers on average 0.7% of Google's fleet-wide compute that would otherwise be stranded.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 6236,
+      "unique_source_characters": 6236,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q05",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 9.726311867001641,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "a simple heuristic that scores machines for pending jobs, framed as two-dimensional vector bin packing over CPU and memory",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "recovers on average 0.7% of Google's fleet-wide compute that would otherwise be stranded.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 6887,
+      "unique_source_characters": 6687,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 1,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[alphaevolve-2025.md, lines 68-76]",
+          "reference": "alphaevolve-2025.md, lines 68-76",
+          "source": "alphaevolve-2025.md",
+          "first_line": 68,
+          "last_line": 76,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q06",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 19.334795573999145,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "effective-context-engineering-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "effective-context-engineering-2025.md",
+        "effective_context_engineering.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.0,
+      "reference_quotes": [
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "**Compaction.** When a conversation nears the context limit, summarize it and restart with the summary.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "**Structured note-taking (agentic memory).** The agent writes notes to storage outside the context window",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "sub-agents with clean context windows do focused deep work.",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 5,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 9017,
+      "unique_source_characters": 8617,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 1,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[effective_context_engineering.md, lines 366–403]",
+          "reference": "effective_context_engineering.md, lines 366–403",
+          "source": "effective_context_engineering.md",
+          "first_line": 366,
+          "last_line": 403,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q06",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 18.374967248000758,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "effective-context-engineering-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "effective-context-engineering-2025.md",
+        "effective_context_engineering.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.0,
+      "reference_quotes": [
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "**Compaction.** When a conversation nears the context limit, summarize it and restart with the summary.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "**Structured note-taking (agentic memory).** The agent writes notes to storage outside the context window",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "sub-agents with clean context windows do focused deep work.",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 8,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 13859,
+      "unique_source_characters": 12859,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q07",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 22.891383571000915,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "Introducing to Model Context Protocol.md",
+        "a2a-agent2agent-protocol-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "Code execution with MCP.md",
+        "Introducing to Model Context Protocol.md",
+        "a2a-agent2agent-protocol-2025.md"
+      ],
+      "required_source_precision_proxy": 0.6666666666666666,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.6666666666666666,
+      "reference_quotes": [
+        {
+          "source": "Introducing to Model Context Protocol.md",
+          "quote": "MCP addresses this challenge. It provides a universal, open standard for connecting AI systems with data sources",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "a2a-agent2agent-protocol-2025.md",
+          "quote": "A2A handles agent-to-agent interaction, MCP handles agent-to-tool and agent-to-context interaction.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "a2a-agent2agent-protocol-2025.md",
+          "quote": "Agents advertise their capabilities in a JSON *Agent Card*",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 8,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 14624,
+      "unique_source_characters": 14024,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 3,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[Introducing to Model Context Protocol.md, lines 1–21]",
+          "reference": "Introducing to Model Context Protocol.md, lines 1–21",
+          "source": "Introducing to Model Context Protocol.md",
+          "first_line": 1,
+          "last_line": 21,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[a2a-agent2agent-protocol-2025.md, lines 83–103]",
+          "reference": "a2a-agent2agent-protocol-2025.md, lines 83–103",
+          "source": "a2a-agent2agent-protocol-2025.md",
+          "first_line": 83,
+          "last_line": 103,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[a2a-agent2agent-protocol-2025.md, lines 83–103]",
+          "reference": "a2a-agent2agent-protocol-2025.md, lines 83–103",
+          "source": "a2a-agent2agent-protocol-2025.md",
+          "first_line": 83,
+          "last_line": 103,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q07",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 14.32379519800088,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "Introducing to Model Context Protocol.md",
+        "a2a-agent2agent-protocol-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "Code execution with MCP.md",
+        "Introducing to Model Context Protocol.md",
+        "a2a-agent2agent-protocol-2025.md"
+      ],
+      "required_source_precision_proxy": 0.6666666666666666,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.3333333333333333,
+      "reference_quotes": [
+        {
+          "source": "Introducing to Model Context Protocol.md",
+          "quote": "MCP addresses this challenge. It provides a universal, open standard for connecting AI systems with data sources",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "a2a-agent2agent-protocol-2025.md",
+          "quote": "A2A handles agent-to-agent interaction, MCP handles agent-to-tool and agent-to-context interaction.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "a2a-agent2agent-protocol-2025.md",
+          "quote": "Agents advertise their capabilities in a JSON *Agent Card*",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 10,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 18476,
+      "unique_source_characters": 12409,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 1,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[a2a-agent2agent-protocol-2025.md, lines 83–103]",
+          "reference": "a2a-agent2agent-protocol-2025.md, lines 83–103",
+          "source": "a2a-agent2agent-protocol-2025.md",
+          "first_line": 83,
+          "last_line": 103,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q08",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 27.638163666000764,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "Code execution with MCP.md"
+      ],
+      "required_source_recall": 0.5,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "Code execution with MCP.md",
+        "Introducing to Model Context Protocol.md"
+      ],
+      "required_source_precision_proxy": 0.5,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.6666666666666666,
+      "reference_quotes": [
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "an agent keeps lightweight identifiers such as file paths, stored queries and web links, and loads data with tools at runtime.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "Models are great at navigating filesystems. Presenting tools as code on a filesystem allows models to read tool definitions on-demand",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "agents can filter and transform results in code before returning them.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 13,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 24649,
+      "unique_source_characters": 15725,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q08",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 31.31654134799828,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "Code execution with MCP.md",
+        "effective-context-engineering-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 4,
+      "retrieved_sources": [
+        "Code execution with MCP.md",
+        "building-effective-agents-2024.md",
+        "effective-context-engineering-2025.md",
+        "effective_context_engineering.md"
+      ],
+      "required_source_precision_proxy": 0.75,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "an agent keeps lightweight identifiers such as file paths, stored queries and web links, and loads data with tools at runtime.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "Models are great at navigating filesystems. Presenting tools as code on a filesystem allows models to read tool definitions on-demand",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "agents can filter and transform results in code before returning them.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 16,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 30344,
+      "unique_source_characters": 21998,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 4
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 10,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 83-102]",
+          "reference": "effective-context-engineering-2025.md, lines 83-102",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 83,
+          "last_line": 102,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[Code execution with MCP.md, lines 132-153]",
+          "reference": "Code execution with MCP.md, lines 132-153",
+          "source": "Code execution with MCP.md",
+          "first_line": 132,
+          "last_line": 153,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[Code execution with MCP.md, lines 132-153]",
+          "reference": "Code execution with MCP.md, lines 132-153",
+          "source": "Code execution with MCP.md",
+          "first_line": 132,
+          "last_line": 153,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 62-70]",
+          "reference": "effective-context-engineering-2025.md, lines 62-70",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 62,
+          "last_line": 70,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[Code execution with MCP.md, lines 53-82]",
+          "reference": "Code execution with MCP.md, lines 53-82",
+          "source": "Code execution with MCP.md",
+          "first_line": 53,
+          "last_line": 82,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[Code execution with MCP.md, lines 148-186]",
+          "reference": "Code execution with MCP.md, lines 148-186",
+          "source": "Code execution with MCP.md",
+          "first_line": 148,
+          "last_line": 186,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[Code execution with MCP.md, lines 148-186]",
+          "reference": "Code execution with MCP.md, lines 148-186",
+          "source": "Code execution with MCP.md",
+          "first_line": 148,
+          "last_line": 186,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[Code execution with MCP.md, lines 148-186]",
+          "reference": "Code execution with MCP.md, lines 148-186",
+          "source": "Code execution with MCP.md",
+          "first_line": 148,
+          "last_line": 186,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 83-102]",
+          "reference": "effective-context-engineering-2025.md, lines 83-102",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 83,
+          "last_line": 102,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[Code execution with MCP.md, lines 132-186]",
+          "reference": "Code execution with MCP.md, lines 132-186",
+          "source": "Code execution with MCP.md",
+          "first_line": 132,
+          "last_line": 186,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q09",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 34.395210910999594,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.5,
+      "reference_quotes": [
+        {
+          "source": "mapping-mind-of-llm-2024.md",
+          "quote": "Scaling dictionary learning:** It was successfully applied to a production LLM, extracting millions of features from the middle layer of Claude 3 Sonnet.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "mapping-mind-of-llm-2024.md",
+          "quote": "Representation is not mechanism:",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "links interpretable features into computational circuits.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Even on short, simple prompts, the method captures only a fraction of the model's total computation.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 22,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 36347,
+      "unique_source_characters": 17412,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1,
+        "read_article_chunk": 5
+      },
+      "tool_error_count": 1,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q09",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 31.23456154700034,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.75,
+      "reference_quotes": [
+        {
+          "source": "mapping-mind-of-llm-2024.md",
+          "quote": "Scaling dictionary learning:** It was successfully applied to a production LLM, extracting millions of features from the middle layer of Claude 3 Sonnet.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "mapping-mind-of-llm-2024.md",
+          "quote": "Representation is not mechanism:",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "links interpretable features into computational circuits.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Even on short, simple prompts, the method captures only a fraction of the model's total computation.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 29,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 48087,
+      "unique_source_characters": 18769,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 5
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q10",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 46.566250754000066,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "tracing-thoughts-of-llm-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "AI 2027.md",
+        "tracing-thoughts-of-llm-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_precision_proxy": 0.6666666666666666,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "the model exploited the reward hack on more than 99% of prompts but verbalized it in under 2% of cases",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "using the monitor as an RL reward leads to obfuscated hacking.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "one pathway computes a rough approximation of the sum while another determines the last digit precisely",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Asked to explain, the model describes the standard carry-the-1 algorithm instead.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 23,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 41834,
+      "unique_source_characters": 20914,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 3
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q10",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 38.08127934799995,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "tracing-thoughts-of-llm-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 4,
+      "retrieved_sources": [
+        "AI 2027.md",
+        "llm-powered-autonomous-agents-2023.md",
+        "tracing-thoughts-of-llm-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_precision_proxy": 0.5,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "the model exploited the reward hack on more than 99% of prompts but verbalized it in under 2% of cases",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "using the monitor as an RL reward leads to obfuscated hacking.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "one pathway computes a rough approximation of the sum while another determines the last digit precisely",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Asked to explain, the model describes the standard carry-the-1 algorithm instead.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 13,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 23763,
+      "unique_source_characters": 19117,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q11",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 54.959093745001155,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "effective-context-engineering-2025.md",
+        "llm-powered-autonomous-agents-2023.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "effective-context-engineering-2025.md",
+        "effective_context_engineering.md",
+        "llm-powered-autonomous-agents-2023.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.5,
+      "reference_quotes": [
+        {
+          "source": "llm-powered-autonomous-agents-2023.md",
+          "quote": "For agents, the context window is short-term memory",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "llm-powered-autonomous-agents-2023.md",
+          "quote": "Long-term memory is an external vector store",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "keeping architectural decisions, unresolved bugs and implementation details",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "The agent writes notes to storage outside the context window",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 20,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 33038,
+      "unique_source_characters": 27003,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 3,
+        "read_article_chunk": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q11",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 42.936476749000576,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "effective-context-engineering-2025.md",
+        "llm-powered-autonomous-agents-2023.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "effective-context-engineering-2025.md",
+        "effective_context_engineering.md",
+        "llm-powered-autonomous-agents-2023.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "llm-powered-autonomous-agents-2023.md",
+          "quote": "For agents, the context window is short-term memory",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "llm-powered-autonomous-agents-2023.md",
+          "quote": "Long-term memory is an external vector store",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "keeping architectural decisions, unresolved bugs and implementation details",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "The agent writes notes to storage outside the context window",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 30,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 50634,
+      "unique_source_characters": 29174,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 5
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 6,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 0.8333333333333334,
+      "citations": [
+        {
+          "citation": "[llm-powered-autonomous-agents-2023.md, lines 79-102]",
+          "reference": "llm-powered-autonomous-agents-2023.md, lines 79-102",
+          "source": "llm-powered-autonomous-agents-2023.md",
+          "first_line": 79,
+          "last_line": 102,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective_context_engineering.md, lines 366-403]",
+          "reference": "effective_context_engineering.md, lines 366-403",
+          "source": "effective_context_engineering.md",
+          "first_line": 366,
+          "last_line": 403,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective_context_engineering.md, lines 397-443]",
+          "reference": "effective_context_engineering.md, lines 397-443",
+          "source": "effective_context_engineering.md",
+          "first_line": 397,
+          "last_line": 443,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": false
+        },
+        {
+          "citation": "[effective_context_engineering.md, lines 270-308]",
+          "reference": "effective_context_engineering.md, lines 270-308",
+          "source": "effective_context_engineering.md",
+          "first_line": 270,
+          "last_line": 308,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 70-77]",
+          "reference": "effective-context-engineering-2025.md, lines 70-77",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 70,
+          "last_line": 77,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 70-77]",
+          "reference": "effective-context-engineering-2025.md, lines 70-77",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 70,
+          "last_line": 77,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q12",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 35.19563992800249,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "alphaevolve-2025.md",
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "alphaevolve-2025.md",
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "bitter-lesson-2019.md",
+          "quote": "Breakthroughs come from scaling search and learning.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "A human defines the \"what\": a problem, an evaluation function, and an initial program.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "The main limitation is needing an automated evaluator.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 16,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 33638,
+      "unique_source_characters": 17179,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_document": 1,
+        "read_article_chunk": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 2,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[alphaevolve-2025.md, lines 19-20]",
+          "reference": "alphaevolve-2025.md, lines 19-20",
+          "source": "alphaevolve-2025.md",
+          "first_line": 19,
+          "last_line": 20,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[alphaevolve-2025.md, lines 99-101]",
+          "reference": "alphaevolve-2025.md, lines 99-101",
+          "source": "alphaevolve-2025.md",
+          "first_line": 99,
+          "last_line": 101,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q12",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 31.970066628000495,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "alphaevolve-2025.md",
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "alphaevolve-2025.md",
+        "bitter-lesson-2019.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.6666666666666666,
+      "reference_quotes": [
+        {
+          "source": "bitter-lesson-2019.md",
+          "quote": "Breakthroughs come from scaling search and learning.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "A human defines the \"what\": a problem, an evaluation function, and an initial program.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "The main limitation is needing an automated evaluator.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 12,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 19088,
+      "unique_source_characters": 13024,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 3
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q13",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 50.13628004199927,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "contextual-retrieval-2024.md",
+        "effective-context-engineering-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "contextual-retrieval-2024.md",
+        "effective-context-engineering-2025.md",
+        "effective_context_engineering.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.5,
+      "reference_quotes": [
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "The resulting 50-100 token text is prepended to the chunk.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "Contextualization adds an indexing-time LLM call per chunk.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "an agent keeps lightweight identifiers such as file paths, stored queries and web links, and loads data with tools at runtime.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "runtime exploration is slower than retrieving pre-computed data",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 19,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 30787,
+      "unique_source_characters": 16008,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 3,
+        "read_article_chunk": 2
+      },
+      "tool_error_count": 1,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 7,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 28-41; contextual-retrieval-2024.md, lines 1-31]",
+          "reference": "effective-context-engineering-2025.md, lines 28-41",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 28,
+          "last_line": 41,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 28-41; contextual-retrieval-2024.md, lines 1-31]",
+          "reference": "contextual-retrieval-2024.md, lines 1-31",
+          "source": "contextual-retrieval-2024.md",
+          "first_line": 1,
+          "last_line": 31,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 62-70, 83-102]",
+          "reference": "effective-context-engineering-2025.md, lines 62-70, 83-102",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 62,
+          "last_line": 70,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 62-70, 83-102]",
+          "reference": "effective-context-engineering-2025.md, lines 62-70, 83-102",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 83,
+          "last_line": 102,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 101-117]",
+          "reference": "effective-context-engineering-2025.md, lines 101-117",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 101,
+          "last_line": 117,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 101-117]",
+          "reference": "effective-context-engineering-2025.md, lines 101-117",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 101,
+          "last_line": 117,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 62-70]",
+          "reference": "effective-context-engineering-2025.md, lines 62-70",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 62,
+          "last_line": 70,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q13",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 44.83496565799942,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "contextual-retrieval-2024.md",
+        "effective-context-engineering-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "contextual-retrieval-2024.md",
+        "effective-context-engineering-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.5,
+      "reference_quotes": [
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "The resulting 50-100 token text is prepended to the chunk.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "Contextualization adds an indexing-time LLM call per chunk.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "an agent keeps lightweight identifiers such as file paths, stored queries and web links, and loads data with tools at runtime.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "effective-context-engineering-2025.md",
+          "quote": "runtime exploration is slower than retrieving pre-computed data",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 17,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 26443,
+      "unique_source_characters": 12288,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 3
+      },
+      "tool_error_count": 1,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 4,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 28–41, 62–70]",
+          "reference": "effective-context-engineering-2025.md, lines 28–41, 62–70",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 28,
+          "last_line": 41,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[effective-context-engineering-2025.md, lines 28–41, 62–70]",
+          "reference": "effective-context-engineering-2025.md, lines 28–41, 62–70",
+          "source": "effective-context-engineering-2025.md",
+          "first_line": 62,
+          "last_line": 70,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[contextual-retrieval-2024.md, lines 1–31, 97–115]",
+          "reference": "contextual-retrieval-2024.md, lines 1–31, 97–115",
+          "source": "contextual-retrieval-2024.md",
+          "first_line": 1,
+          "last_line": 31,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[contextual-retrieval-2024.md, lines 1–31, 97–115]",
+          "reference": "contextual-retrieval-2024.md, lines 1–31, 97–115",
+          "source": "contextual-retrieval-2024.md",
+          "first_line": 97,
+          "last_line": 115,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q14",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 49.13436179099881,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "state-of-llms-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "state-of-llms-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.5,
+      "reference_quotes": [
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "reasoning-oriented RL with rule-based format and accuracy rewards",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "process reward models, which were hard to define and prone to reward hacking",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "state-of-llms-2025.md",
+          "quote": "RLVR uses deterministic correctness checks (typically math and code)",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "state-of-llms-2025.md",
+          "quote": "process reward models (PRMs), listed as an unsuccessful attempt in the R1 paper, revived in DeepSeekMath-V2 with a second LLM as judge.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 8,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 14627,
+      "unique_source_characters": 14027,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q14",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 41.74437529900024,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "state-of-llms-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "state-of-llms-2025.md",
+        "why-we-think-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "reasoning-oriented RL with rule-based format and accuracy rewards",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "why-we-think-2025.md",
+          "quote": "process reward models, which were hard to define and prone to reward hacking",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "state-of-llms-2025.md",
+          "quote": "RLVR uses deterministic correctness checks (typically math and code)",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "state-of-llms-2025.md",
+          "quote": "process reward models (PRMs), listed as an unsuccessful attempt in the R1 paper, revived in DeepSeekMath-V2 with a second LLM as judge.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 30,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 53774,
+      "unique_source_characters": 18200,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 6
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q15",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 20.54065154899945,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "contextual-retrieval-2024.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "contextual-retrieval-2024.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "| Standard embeddings (baseline) | 5.7% |",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "| + Reranking (Cohere) | 1.9% | 67% |",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "Retrieve an initial top 150 chunks",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "The metric is 1 minus recall@20",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 5,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 8797,
+      "unique_source_characters": 8397,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q15",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 17.833641469998838,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "contextual-retrieval-2024.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "contextual-retrieval-2024.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "| Standard embeddings (baseline) | 5.7% |",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "| + Reranking (Cohere) | 1.9% | 67% |",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "Retrieve an initial top 150 chunks",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "contextual-retrieval-2024.md",
+          "quote": "The metric is 1 minus recall@20",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 6961,
+      "unique_source_characters": 6561,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q16",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 16.915421498997603,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "AI 2027.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "AI 2027.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.8333333333333334,
+      "reference_quotes": [
+        {
+          "source": "AI 2027.md",
+          "quote": "## January 2027: Agent-2 Never Finishes Learning",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "## February 2027: China Steals Agent-2",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "## March 2027: Algorithmic Breakthroughs",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "higher-bandwidth thought process (neuralese recurrence and memory)",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "(iterated distillation and amplification).",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "We wrote a scenario that represents our best guess",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 19,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 34025,
+      "unique_source_characters": 14076,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1,
+        "read_article_chunk": 3
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 4,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[AI 2027.md, lines 209–213]",
+          "reference": "AI 2027.md, lines 209–213",
+          "source": "AI 2027.md",
+          "first_line": 209,
+          "last_line": 213,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[AI 2027.md, lines 221–237]",
+          "reference": "AI 2027.md, lines 221–237",
+          "source": "AI 2027.md",
+          "first_line": 221,
+          "last_line": 237,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[AI 2027.md, lines 247–255]",
+          "reference": "AI 2027.md, lines 247–255",
+          "source": "AI 2027.md",
+          "first_line": 247,
+          "last_line": 255,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[AI 2027.md, lines 251–254]",
+          "reference": "AI 2027.md, lines 251–254",
+          "source": "AI 2027.md",
+          "first_line": 251,
+          "last_line": 254,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q16",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 18.394072210001468,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "AI 2027.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "AI 2027.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.8333333333333334,
+      "reference_quotes": [
+        {
+          "source": "AI 2027.md",
+          "quote": "## January 2027: Agent-2 Never Finishes Learning",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "## February 2027: China Steals Agent-2",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "## March 2027: Algorithmic Breakthroughs",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "higher-bandwidth thought process (neuralese recurrence and memory)",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "(iterated distillation and amplification).",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "AI 2027.md",
+          "quote": "We wrote a scenario that represents our best guess",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 16,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 27692,
+      "unique_source_characters": 14160,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q17",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 14.349206041002617,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "For 4x4 complex-valued matrices, rank 48 beats the 49 from applying Strassen recursively",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "AlphaTensor had only reached 47 over binary (GF(2)) arithmetic.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 6082,
+      "unique_source_characters": 5882,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q17",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 12.276150731002417,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "alphaevolve-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "For 4x4 complex-valued matrices, rank 48 beats the 49 from applying Strassen recursively",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "quote": "AlphaTensor had only reached 47 over binary (GF(2)) arithmetic.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 6510,
+      "unique_source_characters": 6510,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q18",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 21.28956172100152,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "Code execution with MCP.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "Code execution with MCP.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "This reduces the token usage from 150,000 tokens to 2,000 tokens",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "Running agent-generated code requires a secure execution environment",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "These infrastructure requirements add operational overhead",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 7490,
+      "unique_source_characters": 7490,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q18",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 19.247607179000624,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "Code execution with MCP.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "Code execution with MCP.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "This reduces the token usage from 150,000 tokens to 2,000 tokens",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "Running agent-generated code requires a secure execution environment",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "Code execution with MCP.md",
+          "quote": "These infrastructure requirements add operational overhead",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 4,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 7490,
+      "unique_source_characters": 7490,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 1,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[Code execution with MCP.md, lines 251-263]",
+          "reference": "Code execution with MCP.md, lines 251-263",
+          "source": "Code execution with MCP.md",
+          "first_line": 251,
+          "last_line": 263,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q19",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 84.77686436499789,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "building-effective-agents-2024.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "AI 2027.md",
+        "Code execution with MCP.md",
+        "building-effective-agents-2024.md"
+      ],
+      "required_source_precision_proxy": 0.3333333333333333,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Routing.** Classify an input and send it to a specialized prompt, tool or process.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Orchestrator-workers.** A central LLM breaks down the task on the fly, delegates to worker LLMs and synthesizes the results.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 15,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 26514,
+      "unique_source_characters": 15038,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 3
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 0,
+      "citation_source_range_resolvability": null,
+      "citation_range_seen_rate": null,
+      "citations": []
+    },
+    {
+      "id": "Q19",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 31.971238666999852,
+      "required_source_count": 1,
+      "required_sources_retrieved": [
+        "building-effective-agents-2024.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 1,
+      "retrieved_sources": [
+        "building-effective-agents-2024.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Routing.** Classify an input and send it to a specialized prompt, tool or process.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "building-effective-agents-2024.md",
+          "quote": "**Orchestrator-workers.** A central LLM breaks down the task on the fly, delegates to worker LLMs and synthesizes the results.",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 9,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 16056,
+      "unique_source_characters": 10120,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 5,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[building-effective-agents-2024.md, lines 70-72]",
+          "reference": "building-effective-agents-2024.md, lines 70-72",
+          "source": "building-effective-agents-2024.md",
+          "first_line": 70,
+          "last_line": 72,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[building-effective-agents-2024.md, lines 71-72]",
+          "reference": "building-effective-agents-2024.md, lines 71-72",
+          "source": "building-effective-agents-2024.md",
+          "first_line": 71,
+          "last_line": 72,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[building-effective-agents-2024.md, lines 72]",
+          "reference": "building-effective-agents-2024.md, lines 72",
+          "source": "building-effective-agents-2024.md",
+          "first_line": 72,
+          "last_line": 72,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[building-effective-agents-2024.md, lines 78-80]",
+          "reference": "building-effective-agents-2024.md, lines 78-80",
+          "source": "building-effective-agents-2024.md",
+          "first_line": 78,
+          "last_line": 80,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[building-effective-agents-2024.md, lines 34-36]",
+          "reference": "building-effective-agents-2024.md, lines 34-36",
+          "source": "building-effective-agents-2024.md",
+          "first_line": 34,
+          "last_line": 36,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q20",
+      "arm": "graph",
+      "status": "completed",
+      "response_seconds": 55.25465109700235,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 2,
+      "retrieved_sources": [
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_precision_proxy": 1.0,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 1.0,
+      "reference_quotes": [
+        {
+          "source": "mapping-mind-of-llm-2024.md",
+          "quote": "It has yet to be shown that safety-relevant features can actually make models safer in practice.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "A default-on circuit makes the model say it lacks the information to answer.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Even on short, simple prompts, the method captures only a fraction of the model's total computation.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Observed mechanisms may include artifacts of the tools",
+          "valid_reference_quote": true,
+          "covered": true
+        }
+      ],
+      "evidence_items_returned": 46,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 76278,
+      "unique_source_characters": 25081,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 2,
+        "read_article_chunk": 8
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 14,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 1.0,
+      "citations": [
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, lines 37-50]",
+          "reference": "mapping-mind-of-llm-2024.md, lines 37-50",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 37,
+          "last_line": 50,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, lines 79-95]",
+          "reference": "mapping-mind-of-llm-2024.md, lines 79-95",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 79,
+          "last_line": 95,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 62-71]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 62-71",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 62,
+          "last_line": 71,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 62-71]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 62-71",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 62,
+          "last_line": 71,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 62-71]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 62-71",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 62,
+          "last_line": 71,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 70-77]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 70-77",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 70,
+          "last_line": 77,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, lines 107-121]",
+          "reference": "mapping-mind-of-llm-2024.md, lines 107-121",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 107,
+          "last_line": 121,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, lines 107-121]",
+          "reference": "mapping-mind-of-llm-2024.md, lines 107-121",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 107,
+          "last_line": 121,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 70-77]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 70-77",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 70,
+          "last_line": 77,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 43-57, 89-104]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 43-57, 89-104",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 43,
+          "last_line": 57,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 43-57, 89-104]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 43-57, 89-104",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 89,
+          "last_line": 104,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, lines 79-95]",
+          "reference": "mapping-mind-of-llm-2024.md, lines 79-95",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 79,
+          "last_line": 95,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 70-77, 89-104]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 70-77, 89-104",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 70,
+          "last_line": 77,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 70-77, 89-104]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 70-77, 89-104",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 89,
+          "last_line": 104,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    },
+    {
+      "id": "Q20",
+      "arm": "baseline",
+      "status": "completed",
+      "response_seconds": 44.23243002399977,
+      "required_source_count": 2,
+      "required_sources_retrieved": [
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_recall": 1.0,
+      "retrieved_source_count": 3,
+      "retrieved_sources": [
+        "llm-powered-autonomous-agents-2023.md",
+        "mapping-mind-of-llm-2024.md",
+        "tracing-thoughts-of-llm-2025.md"
+      ],
+      "required_source_precision_proxy": 0.6666666666666666,
+      "discovered_metadata_source_count": 0,
+      "discovered_metadata_sources": [],
+      "required_source_metadata_recall": 0.0,
+      "strict_reference_quote_coverage": 0.5,
+      "reference_quotes": [
+        {
+          "source": "mapping-mind-of-llm-2024.md",
+          "quote": "It has yet to be shown that safety-relevant features can actually make models safer in practice.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "A default-on circuit makes the model say it lacks the information to answer.",
+          "valid_reference_quote": true,
+          "covered": true
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Even on short, simple prompts, the method captures only a fraction of the model's total computation.",
+          "valid_reference_quote": true,
+          "covered": false
+        },
+        {
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "quote": "Observed mechanisms may include artifacts of the tools",
+          "valid_reference_quote": true,
+          "covered": false
+        }
+      ],
+      "evidence_items_returned": 25,
+      "invalid_source_span_count": 0,
+      "returned_source_characters_including_repeats": 41179,
+      "unique_source_characters": 23916,
+      "unique_relationship_payloads_seen": 0,
+      "tool_calls": {
+        "search_articles": 1,
+        "read_article_chunk": 4
+      },
+      "tool_error_count": 0,
+      "degraded_tool_result_count": 0,
+      "recognized_citation_count": 8,
+      "citation_source_range_resolvability": 1.0,
+      "citation_range_seen_rate": 0.875,
+      "citations": [
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 35, 73–76]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 35, 73–76",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 35,
+          "last_line": 35,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 35, 73–76]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 35, 73–76",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 73,
+          "last_line": 76,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, lines 49–50]",
+          "reference": "tracing-thoughts-of-llm-2025.md, lines 49–50",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 49,
+          "last_line": 50,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, lines 37–46, 53–56]",
+          "reference": "mapping-mind-of-llm-2024.md, lines 37–46, 53–56",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 37,
+          "last_line": 46,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, lines 37–46, 53–56]",
+          "reference": "mapping-mind-of-llm-2024.md, lines 37–46, 53–56",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 53,
+          "last_line": 56,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": false
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, line 115]",
+          "reference": "mapping-mind-of-llm-2024.md, line 115",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 115,
+          "last_line": 115,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[mapping-mind-of-llm-2024.md, line 113]",
+          "reference": "mapping-mind-of-llm-2024.md, line 113",
+          "source": "mapping-mind-of-llm-2024.md",
+          "first_line": 113,
+          "last_line": 113,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        },
+        {
+          "citation": "[tracing-thoughts-of-llm-2025.md, line 73]",
+          "reference": "tracing-thoughts-of-llm-2025.md, line 73",
+          "source": "tracing-thoughts-of-llm-2025.md",
+          "first_line": 73,
+          "last_line": 73,
+          "source_range_resolves": true,
+          "range_seen_in_tool_evidence": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "by_arm": {
+      "baseline": {
+        "attempts": 20,
+        "completed": 20,
+        "response_seconds_all_attempts": {
+          "n": 20,
+          "mean": 30.72008530485018,
+          "median": 24.93775075099984,
+          "p90_nearest_rank": 50.13628004199927,
+          "min": 10.994403443997726,
+          "max": 84.77686436499789
+        },
+        "response_seconds_completed": {
+          "n": 20,
+          "mean": 30.72008530485018,
+          "median": 24.93775075099984,
+          "p90_nearest_rank": 50.13628004199927,
+          "min": 10.994403443997726,
+          "max": 84.77686436499789
+        },
+        "mean_required_source_recall": 1.0,
+        "n_required_source_recall": 20,
+        "mean_required_source_precision_proxy": 0.8708333333333333,
+        "n_required_source_precision_proxy": 20,
+        "mean_strict_reference_quote_coverage": 0.8083333333333333,
+        "n_strict_reference_quote_coverage": 20,
+        "mean_unique_source_characters": 13601.9,
+        "n_unique_source_characters": 20,
+        "mean_citation_source_range_resolvability": 1.0,
+        "n_citation_source_range_resolvability": 8,
+        "mean_citation_range_seen_rate": 0.984375,
+        "n_citation_range_seen_rate": 8
+      },
+      "graph": {
+        "attempts": 20,
+        "completed": 20,
+        "response_seconds_all_attempts": {
+          "n": 20,
+          "mean": 27.458733783300524,
+          "median": 23.13301709500047,
+          "p90_nearest_rank": 46.566250754000066,
+          "min": 9.726311867001641,
+          "max": 55.25465109700235
+        },
+        "response_seconds_completed": {
+          "n": 20,
+          "mean": 27.458733783300524,
+          "median": 23.13301709500047,
+          "p90_nearest_rank": 46.566250754000066,
+          "min": 9.726311867001641,
+          "max": 55.25465109700235
+        },
+        "mean_required_source_recall": 0.925,
+        "n_required_source_recall": 20,
+        "mean_required_source_precision_proxy": 0.8859649122807017,
+        "n_required_source_precision_proxy": 19,
+        "mean_strict_reference_quote_coverage": 0.7791666666666667,
+        "n_strict_reference_quote_coverage": 20,
+        "mean_unique_source_characters": 12514.35,
+        "n_unique_source_characters": 20,
+        "mean_citation_source_range_resolvability": 1.0,
+        "n_citation_source_range_resolvability": 10,
+        "mean_citation_range_seen_rate": 0.9833333333333334,
+        "n_citation_range_seen_rate": 10
+      }
+    },
+    "paired_latency": [
+      {
+        "id": "Q01",
+        "graph_minus_baseline_seconds": 2.336237187999359,
+        "both_completed": true
+      },
+      {
+        "id": "Q02",
+        "graph_minus_baseline_seconds": -7.637030975998641,
+        "both_completed": true
+      },
+      {
+        "id": "Q03",
+        "graph_minus_baseline_seconds": 1.6415042980006547,
+        "both_completed": true
+      },
+      {
+        "id": "Q04",
+        "graph_minus_baseline_seconds": -1.6292959060010617,
+        "both_completed": true
+      },
+      {
+        "id": "Q05",
+        "graph_minus_baseline_seconds": -1.2680915769960848,
+        "both_completed": true
+      },
+      {
+        "id": "Q06",
+        "graph_minus_baseline_seconds": 0.9598283259983873,
+        "both_completed": true
+      },
+      {
+        "id": "Q07",
+        "graph_minus_baseline_seconds": -8.567588373000035,
+        "both_completed": true
+      },
+      {
+        "id": "Q08",
+        "graph_minus_baseline_seconds": -3.6783776819975174,
+        "both_completed": true
+      },
+      {
+        "id": "Q09",
+        "graph_minus_baseline_seconds": -3.160649363999255,
+        "both_completed": true
+      },
+      {
+        "id": "Q10",
+        "graph_minus_baseline_seconds": 8.484971406000113,
+        "both_completed": true
+      },
+      {
+        "id": "Q11",
+        "graph_minus_baseline_seconds": -12.022616996000579,
+        "both_completed": true
+      },
+      {
+        "id": "Q12",
+        "graph_minus_baseline_seconds": 3.2255733000019973,
+        "both_completed": true
+      },
+      {
+        "id": "Q13",
+        "graph_minus_baseline_seconds": -5.301314383999852,
+        "both_completed": true
+      },
+      {
+        "id": "Q14",
+        "graph_minus_baseline_seconds": 7.38998649199857,
+        "both_completed": true
+      },
+      {
+        "id": "Q15",
+        "graph_minus_baseline_seconds": -2.707010079000611,
+        "both_completed": true
+      },
+      {
+        "id": "Q16",
+        "graph_minus_baseline_seconds": -1.4786507110038656,
+        "both_completed": true
+      },
+      {
+        "id": "Q17",
+        "graph_minus_baseline_seconds": -2.0730553100002,
+        "both_completed": true
+      },
+      {
+        "id": "Q18",
+        "graph_minus_baseline_seconds": 2.0419545420008944,
+        "both_completed": true
+      },
+      {
+        "id": "Q19",
+        "graph_minus_baseline_seconds": -52.80562569799804,
+        "both_completed": true
+      },
+      {
+        "id": "Q20",
+        "graph_minus_baseline_seconds": 11.022221073002584,
+        "both_completed": true
+      }
+    ],
+    "paired_latency_delta_seconds": {
+      "n": 20,
+      "mean": -3.261351521549659,
+      "median": -1.5539733085024636,
+      "p90_nearest_rank": 7.38998649199857,
+      "min": -52.80562569799804,
+      "max": 11.022221073002584
+    }
+  }
+}

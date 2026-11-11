@@ -4,7 +4,9 @@ This is a terminal agentic RAG application using local OpenAI-compatible models,
 the OpenAI Agents SDK, embedded Qdrant with dense/BM25 retrieval, optional MCP
 tools, optional document graph enrichment, and optional Langfuse tracing.
 Read [README.md](README.md) for setup and
-[implementation details](docs/implementation_details.md) for architecture.
+[technical reference](docs/technical_reference.md) for implementation details and
+[system architecture](docs/system_architecture.md) for diagrams. Proposed work is in
+[the roadmap](docs/roadmap.md).
 
 ## Code map
 
@@ -33,7 +35,7 @@ Read [README.md](README.md) for setup and
 - Never print or commit credentials. Use `.env.example` for documented settings;
   preserve the local `.env` and `.rag/` state. Use temporary state for tests.
 - Embedded Qdrant permits one process per state directory; do not bypass its lock.
-- Update README and implementation details when behavior or configuration changes.
+- Update README and the technical reference when behavior or configuration changes.
 
 ## Retrieval and graph contracts
 
@@ -93,8 +95,8 @@ RAG_RUN_FALKORDB_TESTS=1 uv run --extra temporal python -m unittest tests.test_t
 Use isolated article/state directories and uniquely owned graphs for live model
 checks. `evaluations.temporal.graph_benchmark` copies articles and retains isolated
 state alongside its output; do not treat its structural checks as final-answer
-quality or production-capacity certification. See the [graph operations guide](docs/temporal_retrieval.md)
-and [measured validation](docs/graph_redesign_validation.md).
+quality or production-capacity certification. See the [graph operations guide](docs/technical_reference.md#operations-and-recovery)
+and [measured validation](docs/technical_reference.md#bounded-graph-validation).
 
 Run relevant tests for code changes; run the full suite for changes spanning the
 agent loop, retrieval, or lifecycle. Tests use deterministic model fixtures and an

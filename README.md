@@ -8,10 +8,14 @@ The document graph adds an optional **book index** alongside unchanged Qdrant
 dense/BM25 chunks. Graphiti supplies structured LLM extraction from bounded
 source sections; the application owns FalkorDB document nodes and source-supported
 relationships. It does not use automatic Graphiti entities or episodic nodes.
-The feature defaults to **off**. See the [operations guide](docs/temporal_retrieval.md),
-[historical redesign plan](docs/temporal_retrieval_implementation_plan.md) and
-[earlier compatibility reports](docs/temporal_compatibility.md). Those historical
-reports do not validate the redesigned path or establish model answer quality.
+The feature defaults to **off**. See the [technical reference](docs/technical_reference.md)
+for its current behavior, operating procedures and recorded evaluation limits.
+
+## Documentation
+
+- [Technical reference](docs/technical_reference.md): comprehensive current implementation, tools, state, configuration and validation records for developers and AI agents.
+- [System architecture](docs/system_architecture.md): component connections, startup and the main agent's question-to-answer workflow.
+- [Roadmap](docs/roadmap.md): proposed work, starting with an answer comparison with and without graph capability.
 
 ## Quick start
 
@@ -173,7 +177,7 @@ Every graph request reserves at most `min(RAG_GRAPH_LLM_MAX_TOKENS, 4096)` outpu
 tokens. The former whole-document 32,768-token recipe is historical, not needed by
 this design. Context must still fit schema/input plus reserved output. Timeouts
 limit waiting, not inference speed. See [.env.example](.env.example) and the
-[operations guide](docs/temporal_retrieval.md#configuration).
+[operations guide](docs/technical_reference.md#graph-configuration).
 
 Graph build journals under `RAG_STATE_DIR/generations/<id>/journal.json` record
 stage, status, safe failure diagnostics and job/model timing statistics. Evidence
@@ -183,7 +187,7 @@ again before reuse. Structured calls include the JSON schema in the prompt as we
 as the API response format; incomplete or truncated output is rejected. Preserve
 working state and correct the reported model/service issue before rerunning
 ingestion; deleting the index or graph volume is unnecessary. See
-[failure diagnosis](docs/temporal_retrieval.md#diagnose-an-ingestion-failure).
+[failure diagnosis](docs/technical_reference.md#diagnose-an-ingestion-failure).
 
 ### Metadata and historical questions
 
@@ -199,7 +203,7 @@ cutoff: the agent must use admitted document IDs. Original sources and Qdrant
 passages remain available during partial/failed graph enrichment. Legacy event
 search/timeline tools remain available in enabled modes, but require explicit
 `RAG_GRAPH_EVENT_ENRICHMENT=true` for populated incident metadata. See
-[query semantics](docs/temporal_retrieval.md#queries-and-limitations).
+[query semantics](docs/technical_reference.md#historical-query-semantics).
 
 Optional tool filters use JSON `null` when unused. For example, unrestricted
 `search_articles` uses `document_ids: null`; `[]` intentionally selects no documents.
@@ -237,8 +241,22 @@ cover background isolation, recovery, incremental edits and source-backed correc
 discovery. These checks do not establish held-out answer accuracy or production
 capacity on unspecified hardware/workloads. Historical temporal runners explicitly
 enable incident enrichment and retain their separate quality limitations.
-See the [measured redesign validation](docs/graph_redesign_validation.md) for the
+See the [measured redesign validation](docs/technical_reference.md#bounded-graph-validation) for the
 test results and four-article live benchmark.
+
+For the 20-question end-to-end comparison of the main agent with and without graph
+tools, see the [results and recommendation](docs/evaluation/report.md),
+[evaluation protocol](docs/evaluation/protocol.md), and
+[frozen Q&A dataset](docs/evaluation/main_agent_dataset.json). The runner uses the
+existing ready index, copies Qdrant under its owner lock, and never rebuilds it:
+
+```bash
+uv run --locked --extra temporal python -m evaluations.main_agent_comparison --dataset docs/evaluation/main_agent_dataset.json --output docs/evaluation/run
+```
+
+Use a new output directory for a new experiment; `--resume` continues only missing
+turns in a compatible run. Results retain complete answers, tool evidence and
+request-to-answer timings. Answer judgments are separate from automatic metrics.
 
 ### Visualize the published graph
 
@@ -277,7 +295,7 @@ MATCH (d:AppDocument) RETURN d LIMIT 50
 
 Inspect source/revision/extraction status and relationship `evidence`/`certainty`.
 See the
-[inspection queries](docs/temporal_retrieval.md#browser-inspection) for support
+[inspection queries](docs/technical_reference.md#browser-inspection) for support
 fields and legacy compatibility edges. Browser is a relationship view, not a
 timeline UI; it does not apply `known_by`. Publication sorting does not establish
 updates, corrections or contradictions. Never select an old graph as a substitute
@@ -552,7 +570,7 @@ notebooks/             earlier RAG experiments
 tests/                 retrieval, logging, SDK, lifecycle, and MCP-extension tests
 evaluations/temporal/   synthetic temporal corpus, model runners, measured reports
 compose.temporal.yaml  opt-in FalkorDB/Browser service and persistent volume
-docs/                  implementation and professional-project design notes
+docs/                  technical reference, system architecture and roadmap
 ```
 
 Local state: `.rag/qdrant/` contains embedded Qdrant persistence; `.rag/index.json` identifies the published snapshot; `.rag/conversations.sqlite3` contains conversation history. Only one CLI can open a given embedded Qdrant directory at a time. Use another state directory for independent experiments. A standalone Qdrant server would require a future store integration; the current CLI always uses embedded mode. Do not delete a lock file to bypass a running instance.
@@ -584,7 +602,7 @@ Earlier notebooks originated from Ed Donner's Agentic RAG example. The original 
 
 Run `uv run python -m evaluations.compare_lexical --output /tmp/lexical-results.json`.
 The checked-in dataset contains 30 synthetic passages and 41 labeled queries;
-[results and limitations](docs/lexical_evaluation.md) describe the comparison.
+[results and limitations](docs/technical_reference.md#english-thai-lexical-evaluation) describe the comparison.
 Only BM25 is measured: embeddings, hybrid fusion, and answer generation are outside
 this benchmark. Language resources are cached under the temporary test directory.
 

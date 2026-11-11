@@ -25,7 +25,7 @@ low-recall two-report run, the failed frozen evaluation and the unchanged lexica
 baseline. They intentionally do not claim the acceptance targets passed. Graph
 names in reports identify synthetic test graphs; credentials/endpoints are not
 included. Test graph volumes may be retained for inspection after stopping the
-isolated containers. Use [the operations guide](../../docs/temporal_retrieval.md)
+isolated containers. Use [the operations guide](../../docs/technical_reference.md#operations-and-recovery)
 for setup, provenance inspection and ownership-scoped cleanup.
 
 The document graph redesign keeps these legacy event cases, but historical reports
@@ -35,7 +35,7 @@ incident jobs persist in `settings.state/graph_jobs.sqlite3`; runners isolate th
 state too. Old whole-document JSON caches are not used.
 
 The deterministic acceptance suite covers the following contracts; see the
-[validation report](../../docs/graph_redesign_validation.md) for measured evidence
+[validation report](../../docs/technical_reference.md#bounded-graph-validation) for measured evidence
 and remaining quality/capacity work:
 
 - Stable `document_id`/`document_revision` on all chunks, optional `document_ids`

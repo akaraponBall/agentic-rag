@@ -1,0 +1,91 @@
+{
+  "id": "Q05",
+  "question": "What production scheduling improvement does the AlphaEvolve article report for Borg, and how much fleet-wide compute does it recover?",
+  "reference_answer": "AlphaEvolve evolved a readable heuristic that scores machines for pending jobs as two-dimensional CPU/memory vector bin packing. The article reports recovering on average 0.7% of fleet-wide compute that would otherwise be stranded.",
+  "required_facts": [
+    "Borg scheduling uses an evolved machine-scoring/CPU-memory packing heuristic.",
+    "Recovers an average 0.7% of fleet-wide compute."
+  ],
+  "reference_sources": [
+    {
+      "file": "articles/alphaevolve-2025.md",
+      "quotes": [
+        "a simple heuristic that scores machines for pending jobs, framed as two-dimensional vector bin packing over CPU and memory",
+        "recovers on average 0.7% of Google's fleet-wide compute that would otherwise be stranded."
+      ]
+    }
+  ],
+  "equivalent_sources": {
+    "articles/effective-context-engineering-2025.md": [
+      "articles/effective_context_engineering.md"
+    ]
+  },
+  "candidates": {
+    "A": {
+      "answer": "\n\nBased on the *AlphaEvolve* article (`alphaevolve-2025.md`), the production scheduling improvement reported for Borg is a **simple heuristic that scores machines for pending jobs, framed as a two-dimensional vector bin packing problem** over CPU and memory. \n\nThe article notes this straightforward approach was chosen over a deep reinforcement learning (RL) approach because the resulting readable code is more interpretable, debuggable, predictable, and easier to deploy.\n\n**Fleet-wide compute recovery:** This heuristic recovers on average **0.7%** of Google's fleet-wide compute that would otherwise be stranded (`[alphaevolve-2025.md, lines 68-76]`).",
+      "original_evidence": [
+        {
+          "source": "alphaevolve-2025.md",
+          "char_start": 1796,
+          "char_end": 3785,
+          "line_start": 21,
+          "line_end": 39,
+          "text": "hink-2025\n    note: \"The white paper frames AlphaEvolve as a test-time compute agent whose evolutionary search amplifies a base LLM; thematic link to test-time reasoning compute.\"\n  - type: related_to\n    target: bitter-lesson-2019\n    note: \"Thematic: AlphaEvolve scales general methods (LLM-guided search plus machine evaluation) rather than hand-engineered domain knowledge.\"\n  - type: related_to\n    target: llm-powered-autonomous-agents-2023\n    note: \"Thematic: AlphaEvolve is an LLM-driven agent loop (propose, execute, get feedback, retain memory of past attempts) specialized for code.\"\n  - type: related_to\n    target: deepseek-r1-2025\n    note: \"Thematic: both rely on automatically verifiable feedback (code execution and scoring) as the signal that makes LLM outputs reliable.\"\nretrieved: 2026-11-10\n---\n\n# AlphaEvolve: A Gemini-powered coding agent for designing advanced algorithms\n\n## Summary\n\nIn May 2025 Google DeepMind announced AlphaEvolve, an evolutionary coding agent that uses large language models to discover and optimize general-purpose algorithms. The system pairs an ensemble of Gemini models, which propose code changes, with automated evaluators that run and score every candidate program, and an evolutionary database that decides which programs inspire the next round. It extends DeepMind's 2023 FunSearch work by evolving entire codebases, in any language, rather than a single short Python function. Inside Google, AlphaEvolve-discovered code has recovered on average 0.7% of worldwide compute through a Borg scheduling heuristic, sped up a Gemini training kernel by 23% (cutting Gemini training time by 1%), simplified a TPU arithmetic circuit, and sped up a FlashAttention kernel by up to 32.5%. In mathematics it found a 48-multiplication algorithm for 4x4 complex-valued matrices, the first improvement over Strassen's 1969 approach in that setting, and improved the best known constructions on about 20% of more than 50 open problems, including a new"
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "char_start": 4623,
+          "char_end": 6291,
+          "line_start": 43,
+          "line_end": 57,
+          "text": " single metric. AlphaEvolve evolves hundreds of lines in any language, tolerates hours-long parallel evaluations, needs only thousands of samples, and optimizes multiple metrics.\n\n## Key Contributions\n\n- **A general evolutionary coding agent** that orchestrates LLM code proposals, automatic evaluation and an evolutionary program database in an autonomous loop.\n- **Whole-codebase evolution** across several functions in any language, using an LLM ensemble of Gemini Flash (breadth) and Gemini Pro (depth).\n- **Production impact at Google**: data center scheduling (Borg), Gemini kernel tiling, TPU circuit design (Verilog), and compiler-level FlashAttention optimization.\n- **New mathematical results**: improved tensor-decomposition algorithms for 14 matrix multiplication targets, including rank 48 for 4x4 complex matrices, plus new constructions on roughly 20% of 50+ open problems.\n- **Ablation evidence** (white paper) that evolution, rich prompt context, meta-prompt evolution, full-file evolution and strong LLMs each contribute materially.\n\n## Method / Approach\n\n**The loop (blog and white paper).** A human defines the \"what\": a problem, an evaluation function, and an initial program. AlphaEvolve figures out the \"how\". A distributed controller loop repeatedly (1) samples a parent program and some \"inspiration\" programs from the program database, (2) has the prompt sampler build a prompt from them, (3) asks the LLM ensemble for code modifications, (4) applies the resulting diff to create a child program, (5) runs the evaluators on it, and (6) adds the child and its scores back to the database.\n\n**Details from the white paper (not the blog post):**"
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "char_start": 7420,
+          "char_end": 10450,
+          "line_start": 63,
+          "line_end": 76,
+          "text": "nsemble of Gemini 2.0 Flash, for high throughput of candidates, and Gemini 2.0 Pro, for occasional breakthrough-quality suggestions. The system is model-agnostic but improves as the base LLM improves.\n- **Evaluation.** Options include an *evaluation cascade*, where candidates must pass progressively harder test stages and faulty programs are pruned early; LLM-generated feedback for hard-to-formalize qualities such as simplicity; and parallelized evaluation, which makes it feasible to spend on the order of 100 compute-hours per candidate. Optimizing several metrics at once often improved even a single target metric, plausibly by diversifying the programs shown in prompts.\n- **Evolution.** The program database balances exploration and exploitation with an algorithm inspired by MAP-Elites and island-based population models.\n- **Infrastructure.** An asynchronous pipeline (Python asyncio) of controller, LLM samplers and evaluation nodes, optimized for throughput of ideas under a compute budget.\n\n**Math via evolved search heuristics (white paper).** For most math problems AlphaEvolve evolved search heuristics, not constructions. Each generation's heuristic got a fixed time budget (e.g., 1,000 seconds) and the best construction so far, and was selected for improving it. Final constructions often came from a sequence of specialized heuristics. For matrix multiplication it started from a standard gradient-based tensor decomposition setup (initializer, reconstruction loss, Adam optimizer) and evolved changes to the optimizer, initialization, loss and hyperparameter sweep. The blog notes one such improvement took 15 mutations.\n\n## Results & Findings\n\n**Computing infrastructure (blog, with white-paper detail):**\n- **Borg scheduling**: a simple heuristic that scores machines for pending jobs, framed as two-dimensional vector bin packing over CPU and memory, has been in production for over a year and recovers on average 0.7% of Google's fleet-wide compute that would otherwise be stranded. It was chosen over a deep RL approach because readable code is interpretable, debuggable, predictable and easy to deploy.\n- **Gemini kernel engineering**: a tiling heuristic for a Pallas matrix-multiplication kernel gave an average 23% kernel speedup over the expert-designed heuristic and a 1% reduction in Gemini's overall training time. Optimization time dropped from weeks (blog) or several months (white paper) of expert effort to days of automated experiments. The authors note this is Gemini helping optimize its own training.\n- **TPU hardware**: a Verilog rewrite removed unnecessary bits from a highly optimized matrix-multiplication arithmetic circuit. It passed verification and was integrated into an upcoming TPU. The white paper notes downstream synthesis tools also independently caught this improvement.\n- **FlashAttention**: optimizing XLA-generated intermediate representations gave up to 32.5% speedup (blog). The white paper reports a 32% kernel speedup plus a 15% speedup in pre- and postprocessing."
+        }
+      ]
+    },
+    "B": {
+      "answer": "\n\nAccording to the **AlphaEvolve** article, the production scheduling improvement it reports for **Borg** is a simple heuristic that **scores machines for pending jobs by framing the problem as two-dimensional vector bin packing across CPU and memory**. \n\nThis evolved heuristic recovers, on average, **0.7% of Google's fleet-wide compute** that would otherwise be stranded. (The article notes this heuristic was ultimately preferred over a deep reinforcement learning approach because its readable code is more interpretable, debuggable, predictable, and easier to deploy in production.)\n\n*Source: `alphaevolve-2025.md`, lines 68–76*",
+      "original_evidence": [
+        {
+          "source": "alphaevolve-2025.md",
+          "char_start": 1796,
+          "char_end": 3785,
+          "line_start": 21,
+          "line_end": 39,
+          "text": "hink-2025\n    note: \"The white paper frames AlphaEvolve as a test-time compute agent whose evolutionary search amplifies a base LLM; thematic link to test-time reasoning compute.\"\n  - type: related_to\n    target: bitter-lesson-2019\n    note: \"Thematic: AlphaEvolve scales general methods (LLM-guided search plus machine evaluation) rather than hand-engineered domain knowledge.\"\n  - type: related_to\n    target: llm-powered-autonomous-agents-2023\n    note: \"Thematic: AlphaEvolve is an LLM-driven agent loop (propose, execute, get feedback, retain memory of past attempts) specialized for code.\"\n  - type: related_to\n    target: deepseek-r1-2025\n    note: \"Thematic: both rely on automatically verifiable feedback (code execution and scoring) as the signal that makes LLM outputs reliable.\"\nretrieved: 2026-11-10\n---\n\n# AlphaEvolve: A Gemini-powered coding agent for designing advanced algorithms\n\n## Summary\n\nIn May 2025 Google DeepMind announced AlphaEvolve, an evolutionary coding agent that uses large language models to discover and optimize general-purpose algorithms. The system pairs an ensemble of Gemini models, which propose code changes, with automated evaluators that run and score every candidate program, and an evolutionary database that decides which programs inspire the next round. It extends DeepMind's 2023 FunSearch work by evolving entire codebases, in any language, rather than a single short Python function. Inside Google, AlphaEvolve-discovered code has recovered on average 0.7% of worldwide compute through a Borg scheduling heuristic, sped up a Gemini training kernel by 23% (cutting Gemini training time by 1%), simplified a TPU arithmetic circuit, and sped up a FlashAttention kernel by up to 32.5%. In mathematics it found a 48-multiplication algorithm for 4x4 complex-valued matrices, the first improvement over Strassen's 1969 approach in that setting, and improved the best known constructions on about 20% of more than 50 open problems, including a new"
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "char_start": 4623,
+          "char_end": 6291,
+          "line_start": 43,
+          "line_end": 57,
+          "text": " single metric. AlphaEvolve evolves hundreds of lines in any language, tolerates hours-long parallel evaluations, needs only thousands of samples, and optimizes multiple metrics.\n\n## Key Contributions\n\n- **A general evolutionary coding agent** that orchestrates LLM code proposals, automatic evaluation and an evolutionary program database in an autonomous loop.\n- **Whole-codebase evolution** across several functions in any language, using an LLM ensemble of Gemini Flash (breadth) and Gemini Pro (depth).\n- **Production impact at Google**: data center scheduling (Borg), Gemini kernel tiling, TPU circuit design (Verilog), and compiler-level FlashAttention optimization.\n- **New mathematical results**: improved tensor-decomposition algorithms for 14 matrix multiplication targets, including rank 48 for 4x4 complex matrices, plus new constructions on roughly 20% of 50+ open problems.\n- **Ablation evidence** (white paper) that evolution, rich prompt context, meta-prompt evolution, full-file evolution and strong LLMs each contribute materially.\n\n## Method / Approach\n\n**The loop (blog and white paper).** A human defines the \"what\": a problem, an evaluation function, and an initial program. AlphaEvolve figures out the \"how\". A distributed controller loop repeatedly (1) samples a parent program and some \"inspiration\" programs from the program database, (2) has the prompt sampler build a prompt from them, (3) asks the LLM ensemble for code modifications, (4) applies the resulting diff to create a child program, (5) runs the evaluators on it, and (6) adds the child and its scores back to the database.\n\n**Details from the white paper (not the blog post):**"
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "char_start": 8886,
+          "char_end": 10450,
+          "line_start": 68,
+          "line_end": 76,
+          "text": " reconstruction loss, Adam optimizer) and evolved changes to the optimizer, initialization, loss and hyperparameter sweep. The blog notes one such improvement took 15 mutations.\n\n## Results & Findings\n\n**Computing infrastructure (blog, with white-paper detail):**\n- **Borg scheduling**: a simple heuristic that scores machines for pending jobs, framed as two-dimensional vector bin packing over CPU and memory, has been in production for over a year and recovers on average 0.7% of Google's fleet-wide compute that would otherwise be stranded. It was chosen over a deep RL approach because readable code is interpretable, debuggable, predictable and easy to deploy.\n- **Gemini kernel engineering**: a tiling heuristic for a Pallas matrix-multiplication kernel gave an average 23% kernel speedup over the expert-designed heuristic and a 1% reduction in Gemini's overall training time. Optimization time dropped from weeks (blog) or several months (white paper) of expert effort to days of automated experiments. The authors note this is Gemini helping optimize its own training.\n- **TPU hardware**: a Verilog rewrite removed unnecessary bits from a highly optimized matrix-multiplication arithmetic circuit. It passed verification and was integrated into an upcoming TPU. The white paper notes downstream synthesis tools also independently caught this improvement.\n- **FlashAttention**: optimizing XLA-generated intermediate representations gave up to 32.5% speedup (blog). The white paper reports a 32% kernel speedup plus a 15% speedup in pre- and postprocessing."
+        },
+        {
+          "source": "alphaevolve-2025.md",
+          "char_start": 15934,
+          "char_end": 16949,
+          "line_start": 120,
+          "line_end": 125,
+          "text": "on, Gemini kernel input shapes\n- **Tools/Frameworks**: Borg, TPU, Verilog / RTL, JAX, Pallas, XLA, FlashAttention, Python asyncio, MAP-Elites, island models, Google Colab (results notebook)\n\n## Source\n\nAlphaEvolve team (Google DeepMind). \"AlphaEvolve: A Gemini-powered coding agent for designing advanced algorithms.\" Google DeepMind Blog, 14 May 2025. https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/ (redirected from the /discover/blog/ URL). Method, ablation and per-problem details are from the accompanying white paper: Novikov, Vũ, Eisenberger, Dupont, Huang, Wagner, Shirobokov, Kozlovskii, Ruiz, Mehrabian, Kumar, See, Chaudhuri, Holland, Davies, Nowozin, Kohli and Balog, \"AlphaEvolve: A coding agent for scientific and algorithmic discovery,\" https://storage.googleapis.com/deepmind-media/DeepMind.com/Blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/AlphaEvolve.pdf (also arXiv:2506.13131, submitted 16 June 2025).\n"
+        }
+      ]
+    }
+  }
+}

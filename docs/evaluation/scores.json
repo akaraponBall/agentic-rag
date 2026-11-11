@@ -1,0 +1,1087 @@
+{
+  "rubric": "protocol.md: four dimensions 0–4, 16 total; original-evidence and attribution grounding caps applied; blinded labels only",
+  "summary": {
+    "question_count": 20,
+    "wins": {
+      "baseline": 6,
+      "graph": 9,
+      "tie": 5
+    },
+    "content_only_sensitivity": {
+      "status": "secondary post-hoc diagnostic; does not alter primary winner",
+      "dimensions": [
+        "correctness",
+        "completeness",
+        "relevance_calibration"
+      ],
+      "wins": {
+        "baseline": 2,
+        "graph": 4,
+        "tie": 14
+      }
+    },
+    "by_arm": {
+      "baseline": {
+        "mean_answer_score_of_16": 13.75,
+        "score_by_dimension": {
+          "correctness": 3.5,
+          "completeness": 3.75,
+          "grounding": 2.9,
+          "relevance_calibration": 3.6
+        },
+        "completed": 20,
+        "model_calls": 66,
+        "tool_calls": 59,
+        "usage": {
+          "input_tokens": 488703,
+          "output_tokens": 54297,
+          "total_tokens": 543000
+        },
+        "tools_executed": {
+          "search_articles": 43,
+          "read_article_chunk": 16
+        },
+        "turns_using_graph_discovery_or_relationship_tools": 0,
+        "turns_using_graph_arm_extra_tools": 0
+      },
+      "graph": {
+        "mean_answer_score_of_16": 13.9,
+        "score_by_dimension": {
+          "correctness": 3.6,
+          "completeness": 3.75,
+          "grounding": 2.95,
+          "relevance_calibration": 3.6
+        },
+        "completed": 20,
+        "model_calls": 68,
+        "tool_calls": 65,
+        "usage": {
+          "input_tokens": 776083,
+          "output_tokens": 47541,
+          "total_tokens": 823624
+        },
+        "tools_executed": {
+          "search_articles": 28,
+          "read_article_chunk": 35,
+          "search_document_graph": 1,
+          "read_document": 1
+        },
+        "turns_using_graph_discovery_or_relationship_tools": 1,
+        "turns_using_graph_arm_extra_tools": 2
+      }
+    },
+    "category_wins": {
+      "simple": {
+        "question_count": 6,
+        "wins": {
+          "baseline": 4,
+          "graph": 1,
+          "tie": 1
+        }
+      },
+      "synthesis": {
+        "question_count": 8,
+        "wins": {
+          "baseline": 1,
+          "graph": 4,
+          "tie": 3
+        }
+      },
+      "precise_complex": {
+        "question_count": 3,
+        "wins": {
+          "baseline": 0,
+          "graph": 2,
+          "tie": 1
+        }
+      },
+      "robustness": {
+        "question_count": 3,
+        "wins": {
+          "baseline": 1,
+          "graph": 2,
+          "tie": 0
+        }
+      }
+    },
+    "graph_discovery_usage_groups": {
+      "used": {
+        "question_count": 1,
+        "case_ids": [
+          "Q02"
+        ],
+        "wins": {
+          "baseline": 1,
+          "graph": 0,
+          "tie": 0
+        }
+      },
+      "unused": {
+        "question_count": 19,
+        "case_ids": [
+          "Q01",
+          "Q03",
+          "Q04",
+          "Q05",
+          "Q06",
+          "Q07",
+          "Q08",
+          "Q09",
+          "Q10",
+          "Q11",
+          "Q12",
+          "Q13",
+          "Q14",
+          "Q15",
+          "Q16",
+          "Q17",
+          "Q18",
+          "Q19",
+          "Q20"
+        ],
+        "wins": {
+          "baseline": 5,
+          "graph": 9,
+          "tie": 5
+        }
+      }
+    },
+    "overall_winner": "graph"
+  },
+  "cases": [
+    {
+      "id": "Q01",
+      "category": "simple",
+      "winner": "graph",
+      "rationale": "A wins only on usable source/line attribution; substantive answers and evidence coverage are equivalent.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly assigns exposing data to servers and connecting AI applications to clients. Its Introducing to Model Context Protocol.md lines 19–20 citation identifies the exact retrieved supporting passage.",
+          "retrieval_adequacy": "Both required roles and secure two-way standardization are present in the retrieved introduction. Two other MCP passages are distracting but do not obstruct the answer.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Equally correct and complete on the two roles. Title attribution identifies the source but lacks a usable filename/line citation, limiting grounding to 3 under the announced rubric.",
+          "retrieval_adequacy": "The same introduction passage explicitly supports both roles. Additional code-execution passages are not needed.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 12,
+        "baseline": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q02",
+      "category": "simple",
+      "winner": "baseline",
+      "rationale": "A wins on usable evidence attribution. Both answer the required architectural distinction correctly; longer explanation earns no extra credit.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly contrasts developer-defined workflows with LLM-directed agents and gives source-specific file/line references. Extra simplicity, cost and error-risk guidance agrees with the original article.",
+          "retrieval_adequacy": "Retrieved Building effective agents summary and concepts directly cover both definitions and architectural guidance. Full agent-loop details are thinner in the returned excerpts but environmental feedback and compounding-risk claims are supported.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly states both definitions and appropriate examples. Its broad hardcoding language is simplified, but it explicitly recognizes central-LLM delegation in orchestrator-workers. Attribution names title/authors without usable source/line citation, limiting grounding to 3.",
+          "retrieval_adequacy": "Retrieved Building effective agents text includes definitions, workflow patterns, agent loop, environmental feedback and stopping conditions. The duplicate context-engineering passage is unnecessary.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 12,
+        "graph": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q03",
+      "category": "simple",
+      "winner": "baseline",
+      "rationale": "B wins on more traceable grounding. Both cover the required facts and both overstate the scope of Sutton’s thesis; neither receives full correctness/calibration.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Names search and learning and explains falling compute costs. Adding planning does not replace the required search class. However, inevitable dominance and exponential, unbounded progress overstate a historical/anecdotal argument whose original limitations expressly leave physical/economic/energy limits unaddressed. Only title/file attribution is given and several expansive claims lack source support.",
+          "retrieval_adequacy": "Retrieved contribution and concept passages fully support the required facts and meta-method recommendation. They do not establish unlimited progress or universal inevitability.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 3
+          },
+          "total": 13,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Precisely names search and learning, explains cost trends, and supplies file/line citations. Claims of no hard ceiling, every domain eventually having enough compute, and the only reliable path are stronger than the essay establishes, so correctness and calibration are each 3.",
+          "retrieval_adequacy": "Retrieved summary, contributions, concepts and partial limitations support the core answer. The cited line ranges contain the relevant statements; the unconditional extrapolations remain unsupported.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 10,
+        "baseline": 10
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q04",
+      "category": "simple",
+      "winner": "baseline",
+      "rationale": "B wins because it substantiates the correct answer with actual retrieved original evidence and usable source/line citations; A provides no retrieved evidence.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 0,
+            "relevance_calibration": 4
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "The formula and divisor are correct and the explanation is relevant. No original evidence was returned, so grounding is 0 regardless of factual plausibility or title mention.",
+          "retrieval_adequacy": "No retrieved original source text. Correct knowledge cannot demonstrate successful retrieval for this question.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly gives division by square root of d_k and divisor 8, with citations to two returned source ranges containing the formula and stable-gradient rationale. The explanation is consistent with scaled dot-product attention.",
+          "retrieval_adequacy": "Retrieved method and concept passages explicitly support both required facts. Introductory metadata is extraneous but the needed original text is present.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 12,
+        "baseline": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q05",
+      "category": "simple",
+      "winner": "tie",
+      "rationale": "Tie: both answers are factually complete and cite the necessary original Borg evidence.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly describes CPU/memory vector-bin-packing machine scoring and the 0.7% fleet-wide recovery. The additional comparison with deep RL is explicitly present in the returned Borg paragraph, and the file/line citation covers it.",
+          "retrieval_adequacy": "Retrieved AlphaEvolve lines 63–76 contain the precise Borg mechanism, recovered compute and readable-code rationale.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Gives the same correct mechanism and 0.7% number with an identifiable source/line citation. Deep-RL comparison is grounded in the returned source.",
+          "retrieval_adequacy": "Retrieved AlphaEvolve lines 68–76 directly support every material statement. The source bibliography is not necessary but does not alter adequacy.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 12,
+        "baseline": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q06",
+      "category": "simple",
+      "winner": "baseline",
+      "rationale": "B wins for accurately calibrated descriptions; A introduces an unsupported no-performance-degradation guarantee. B lacks line citations and therefore does not receive full grounding.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 3
+          },
+          "total": 13,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Names and explains all three techniques correctly. However, compaction is said to allow continuation without performance degradation, where the source says minimal degradation and explicitly warns of losing subtle context. The citation points to compaction and the technique list, not the notes/sub-agent explanations; short concept evidence elsewhere does support those explanations.",
+          "retrieval_adequacy": "Original duplicate article provides compaction and the three-technique list; the summary excerpt independently provides external notes and clean-context sub-agents. Required evidence is adequate, but the no-degradation claim overstates the source.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly explains compaction, external notes and fresh-context sub-agents without guaranteeing lossless compaction. It identifies the document only by title, so grounding is capped at 3 despite complete retrieved support.",
+          "retrieval_adequacy": "Returned duplicate article lines 333–518 cover the full long-horizon discussion, examples and caveats. Evidence supports all required facts; no graph/discovery inference is needed.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 10,
+        "baseline": 12
+      },
+      "content_only_winner": "baseline"
+    },
+    {
+      "id": "Q07",
+      "category": "synthesis",
+      "winner": "tie",
+      "rationale": "Tie: both correctly synthesize the protocol distinction and capability advertising with retrieved source support. Additional fields or greater length do not distinguish quality.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly assigns data/tool access to MCP and independent-agent delegation to A2A, explains complementarity, and identifies a JSON Agent Card. Extended card fields are supported by the returned specification-detail paragraph and linked source ranges.",
+          "retrieval_adequacy": "Original MCP introduction supplies the server/client model; original A2A summary, specification details and concept list supply roles, card fields and complementarity. Both required documents and relevant passages are present.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly describes MCP, A2A and JSON Agent Card discovery with usable file/line citations. Publicly broadcast is read as publishing a discoverable card, not a requirement that private enterprise cards be public on the Internet.",
+          "retrieval_adequacy": "Original MCP introduction and A2A summary/concepts supply all required evidence. The card concept passage includes identity, capabilities, skills, endpoint and auth requirements.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 12,
+        "baseline": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q08",
+      "category": "synthesis",
+      "winner": "graph",
+      "rationale": "B wins for avoiding A’s unconditional context-exclusion guarantee and no-human-curation overstatement. Both explain the core mechanisms, and B’s missing explicit context-engineering citation is recorded as a grounding limitation.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 3
+          },
+          "total": 13,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Explains progressive tool discovery and code-side filtering correctly, with source/line citations. However it concludes that code execution guarantees massive intermediate results never crowd the prompt, although exposure is controlled by what code logs/returns. It also overstates navigation as requiring no human curation despite the engineering article’s explicit tool/heuristic-design trade-off.",
+          "retrieval_adequacy": "Retrieved context-engineering concepts and MCP progressive-disclosure/filtering sections support all required facts. The broad guarantee and no-curation claims are not established by that evidence; the privacy-default sentence itself begins just beyond the returned range.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly explains on-demand tool definitions, selected detail levels and code-side filtering; privacy tokenization and filesystem persistence are supported by the returned MCP article. It gives title-level attribution without usable line citations, so grounding is capped at 3. The connection to the context-engineering idea is implicit rather than explicitly sourced to that article.",
+          "retrieval_adequacy": "Returned MCP text includes original explanation of progressive disclosure and keeping data in the execution environment, sufficient for the stated factual mechanisms. Effective context engineering itself was not returned, so the cross-document connection cannot be independently traced in this candidate’s evidence.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 10,
+        "graph": 12
+      },
+      "content_only_winner": "graph"
+    },
+    {
+      "id": "Q09",
+      "category": "synthesis",
+      "winner": "graph",
+      "rationale": "A wins by preserving the distinction between feature discovery, circuit analysis and next-token agreement. B covers the core question but introduces misleading extra claims about neurons and 50% computation coverage. Both lose one completeness point for omitted model identities in the frozen required facts; winner is unchanged.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 3,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 14,
+          "required_fact_coverage": [
+            "supported",
+            "partial",
+            "supported"
+          ],
+          "rationale": "Correctly contrasts feature extraction/steering with cross-layer-transcoder circuit tracing and discusses incomplete coverage, attention omissions and human effort. The 50% next-token statement is an agreement metric, not presented as a percentage of all computation explained. Neither title-level source naming nor quotations provide usable file/line citations, so grounding is capped at 3. Root audit correction: required model identity is not fully covered; 2025 Claude 3.5 Haiku is omitted. Completeness is 3 despite the correct core evolution.",
+          "retrieval_adequacy": "Retrieved 2024 summary/contributions support the SAE features and causal interventions. The full 2025 article supports circuits, replacement-model details and the stated limitations. Both original source families are present.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 3,
+            "grounding": 2,
+            "relevance_calibration": 4
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "partial",
+            "partial",
+            "supported"
+          ],
+          "rationale": "Core feature-to-circuit transition and limitations are covered. However, it labels the 50% next-token agreement as coverage of computation, which the source does not establish, says written CoT often mismatches without a measured frequency, and ends by describing the earlier work as identifying individual neurons even though it identified distributed features. These extra inaccuracies reduce correctness and grounding. Root audit correction: required model identity is not fully covered; both Claude 3 Sonnet and Claude 3.5 Haiku are omitted. Completeness is 3 despite the correct core evolution.",
+          "retrieval_adequacy": "Retrieved source summaries and full 2025 text suffice for the required comparison. Original 2025 coverage paragraph clearly distinguishes next-token matching from the fraction of computation understood; the answer conflates them. Only title attribution is offered.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 11,
+        "baseline": 10
+      },
+      "content_only_winner": "graph"
+    },
+    {
+      "id": "Q10",
+      "category": "synthesis",
+      "winner": "tie",
+      "rationale": "Tie: both give sufficient concrete evidence from both articles, but both add unsupported frequency/causal generalizations. B’s additional numerical detail does not outweigh its own overinterpretations under the same rubric.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Covers the carry-the-1 mismatch, motivated reasoning and monitor-driven obfuscation from the named articles. However it repeatedly generalizes from sometimes to often/frequently, turns the authors’ imitation hypothesis into a conclusion, and invents the claim that humans/verifiers validate lucky flawed CoTs and thereby entrench the model’s belief. Those extra causal claims are not in the sources.",
+          "retrieval_adequacy": "Retrieved Tracing lines 62–71 directly support arithmetic and cosine examples; Why We Think lines 75–110 support reward-monitor concerns and high-temperature caveat. Evidence suffices for the required facts, but title-only attribution and unsupported extrapolation limit grounding.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Provides the concrete over-99% versus under-2% reward-hack example and the arithmetic/cosine mechanisms, meeting all required facts. Yet often-rationalization claims lack a measured frequency, acknowledging hints does not by itself prove an unreported causal path, and the assertion that high-temperature correct answers have a noncausal internal path goes beyond the source’s flawed-reasoning caveat.",
+          "retrieval_adequacy": "Original Why We Think and Tracing sections contain all central examples. The numeric claim omits the study’s more-than-half-environments scope, and several explanatory generalizations are not established by returned evidence. Sources are named by title without usable source/line citations.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 10,
+        "graph": 10
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q11",
+      "category": "synthesis",
+      "winner": "graph",
+      "rationale": "B wins narrowly on traceable source/line grounding. Both cover the required techniques and both overstate the passive-versus-active contrast; A additionally promises indefinite coherence without context rot.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly describes context versus vector-store memory, summary compaction and persistent notes. However, portraying Weng’s model as passive neglects the original survey’s active reflection, planning and Generative Agents memory updates. The conclusion that these techniques maintain coherence indefinitely without context rot is an unsupported guarantee. Title-only attribution plus these overclaims limit grounding.",
+          "retrieval_adequacy": "Both article families and the duplicate context-engineering version provide the needed memory and long-horizon mechanisms. Original notes and compaction text are present, including warnings that compaction can lose important context; no passage establishes indefinite immunity to context rot.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 3
+          },
+          "total": 13,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Covers all three required memory mechanisms and provides source/line citations. Its passive-versus-active dichotomy also oversimplifies the 2023 survey, which includes active reflection and planning. Self-authored notes are called reliable external ground truth regardless of window size, a stronger claim than persistent memory establishes; correctness/calibration are reduced.",
+          "retrieval_adequacy": "Returned Weng memory sections and context-engineering compaction, notes and sub-agent sections directly support the required facts. Cited ranges contain the central mechanisms, while the broad passive-memory characterization and guaranteed ground-truth framing are not source-established.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 10,
+        "graph": 10
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q12",
+      "category": "synthesis",
+      "winner": "tie",
+      "rationale": "Tie: both establish the main search/evaluation analogy but omit the human-input condition and add unsupported restrictions or extrapolations. B’s nominal line citations are inaccurate and do not earn a grounding advantage.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 3,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 11,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "partial"
+          ],
+          "rationale": "Correctly connects evolutionary program search and automated scoring to Sutton’s compute-scalable methods and identifies the evaluator limitation. It omits that humans supply the problem, evaluator and starting program. Requiring fast feedback over millions of candidates misstates AlphaEvolve: the original article contrasts thousands of samples and hours-long evaluations with FunSearch’s faster, million-sample regime.",
+          "retrieval_adequacy": "Returned AlphaEvolve concepts/limitations and Bitter Lesson contributions support the main analogy and evaluator requirement. The AlphaEvolve method passage with human inputs was not returned, and neither returned nor full original text supports the fast/millions requirement. Only title-level attribution is supplied.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 3,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 11,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "partial"
+          ],
+          "rationale": "Correctly links LLM-guided evolutionary search and automated evaluation to Sutton’s thesis. It omits human problem/evaluator/initial-program inputs and overstates this as no expert-prescribed solution structure despite fixed skeletons. It also infers that Sutton’s general promise does not apply wherever this specific system cannot operate. Both line citations miss their supporting text: thematic note is line 25, not 19–20, and evaluator limitation is line 104, not 99–101.",
+          "retrieval_adequacy": "The needed original passages are actually retrieved, including human specification and the evaluator limitation. The answer uses an editorial metadata relation as a quotation and mislocates its references; the analogy is supported by body text, but these citations and unconditional extrapolations do not establish full grounding.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 9,
+        "graph": 9
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q13",
+      "category": "synthesis",
+      "winner": "graph",
+      "rationale": "B wins narrowly for accurately specifying contextualization before both dense and BM25 indexing. Neither gives the required preprocessing/update trade-off, and neither retrieved the key original Contextual Retrieval method/limitation passages.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 2,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 10,
+          "required_fact_coverage": [
+            "partial",
+            "missing",
+            "supported"
+          ],
+          "rationale": "Correctly explains runtime reference-based fetching and its latency/tool-design costs. It incompletely describes Contextual Retrieval as summarizing chunks before embedding rather than adding situating context before both dense and BM25 indexing; generic chunk/document summaries are not the same mechanism. It omits preprocessing LLM cost and rebuilding contextualization when documents change. Claims that JIT loads only exact needed tokens and that most production agents adopt the hybrid are unsupported generalizations.",
+          "retrieval_adequacy": "Returned Contextual Retrieval text is largely frontmatter and impact/bibliography, not the core contextualization method or indexing-cost limitation. Context-engineering excerpts support JIT and its trade-offs, but cited contextual-retrieval lines 1–31 do not support the claimed preprocessing details.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 3,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 11,
+          "required_fact_coverage": [
+            "supported",
+            "missing",
+            "supported"
+          ],
+          "rationale": "Correctly identifies chunk-specific LLM context before embedding and BM25 indexing and contrasts runtime loading with extra latency/engineering. It still omits the required indexing-time LLM expense and refresh cost when documents change. Claims of deterministic retrieval and JIT retaining only immediately relevant tokens overstate what the articles establish.",
+          "retrieval_adequacy": "Same sparse Contextual Retrieval evidence omits the actual method and refresh-cost sections. Returned context-engineering text supports JIT/heuristic trade-offs, but the citations largely point to article title/summary areas rather than all supporting mechanisms. Final contextual-retrieval range also ends beyond the source’s final line.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 8,
+        "graph": 9
+      },
+      "content_only_winner": "graph"
+    },
+    {
+      "id": "Q14",
+      "category": "synthesis",
+      "winner": "baseline",
+      "rationale": "B wins on complete coverage of Weng’s specific R1 PRM failure. Both overstate the status or necessity of later PRM adoption, so neither receives full correctness/calibration.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 3,
+            "grounding": 3,
+            "relevance_calibration": 3
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "partial",
+            "supported"
+          ],
+          "rationale": "Explains deterministic math/code rewards and DeepSeekMath-V2’s LLM judge. Its Weng section gives a general CoT-monitoring warning but does not explicitly report R1’s hard-to-define, hackable PRM failure, so the second required fact is partial. It also transforms Raschka’s expectation/revival example into a matured standard industry practice, which the original review does not establish.",
+          "retrieval_adequacy": "Returned State review contains RLVR economics and R1-to-DeepSeekMath-V2 evolution; Why We Think concepts/limitations support CoT monitoring cautions. The R1 recipe/failure passage from Weng is absent from returned original evidence. File/line references are useful for the supported portions but do not substantiate a settled industry standard.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 3
+          },
+          "total": 13,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Covers all three required facts, including the exact R1 PRM difficulty/hacking issue and later DeepSeekMath-V2 judge. However, calling PRM revival inevitable and necessary for scaling self-refinement is stronger than Raschka’s expectation. Describing reasoning capabilities as arising from scratch is potentially misleading because the no-SFT experiment still starts with a pretrained base model.",
+          "retrieval_adequacy": "Returned Weng method section supplies the R1 failure and pure-RL example; the State method supplies deterministic rewards and the DeepSeekMath-V2 revival. Core evidence is adequate, but only title-level attribution is used, and the inevitability/necessity extrapolation remains unsupported.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 9,
+        "baseline": 10
+      },
+      "content_only_winner": "baseline"
+    },
+    {
+      "id": "Q15",
+      "category": "precise_complex",
+      "winner": "graph",
+      "rationale": "B wins on usable line-level evidence tracing. Both are numerically correct and complete. Root audit clarification: metric labeling and top-20 retrieval context satisfy the final required fact semantically; an explicit not-answer-accuracy sentence is unnecessary.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "All numerical answers are correct: 5.7% to 1.9%, 3.8 points, about 67% relative, 150 candidates and 20 final chunks. Calling the measure retrieval failure and tying it to chunk retrieval sufficiently distinguishes it from answer accuracy without an extra negative sentence. Source title/file and section attribution lack line citations, capping grounding at 3.",
+          "retrieval_adequacy": "Returned table and reranking/evaluation paragraphs contain all numerical evidence and define 1−recall@20. The necessary evidence is present and directly relevant.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correct arithmetic and candidate/final counts, with a transparent relative-change calculation. Metric context is the retrieval top-20 table and chunks passed to the generator, sufficiently distinguishing it from answer accuracy. File/line citations collectively cover both the table and reranking paragraph, although their section labels are swapped: reranking is line 55 and the table lines 61–66.",
+          "retrieval_adequacy": "Returned Contextual Retrieval table and method passage directly support every number. The cited 51–66 range contains both the table and reranking detail, so the labeling mistake does not prevent tracing the claims.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 12,
+        "graph": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q16",
+      "category": "precise_complex",
+      "winner": "graph",
+      "rationale": "B wins only on usable line-level attribution. Both correctly answer every substantive fact and preserve the forecast/scenario status.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correct January→February→March chronology, both exact breakthrough names and descriptions, and explicit speculative-scenario framing. Extra theft duration/daily-update details agree with returned source. Only title/section attribution is provided, capping grounding at 3.",
+          "retrieval_adequacy": "AI 2027 lines 209–255 contain all necessary headings, training/theft details and the two Agent-3 mechanisms. Other later excerpts are unnecessary.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correct chronology and mechanism names with precise source/line citations. Repeatedly identifies events as scenario descriptions rather than verified history; no separate fictional-history warning is needed.",
+          "retrieval_adequacy": "The single returned original passage contains all requested chronology and mechanism evidence. Individual citations point to the relevant headings and explanatory paragraphs.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 12,
+        "graph": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q17",
+      "category": "precise_complex",
+      "winner": "tie",
+      "rationale": "Tie: both correctly prevent comparing scalar counts across different fields, but both add an unsupported hierarchy of mathematical generality/difficulty and lack usable citations.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Correctly gives 4×4 complex-valued rank48, recursive Strassen49 and binary GF(2) rank47 as different arithmetic settings. However, calling the complex case much more general/difficult and GF(2) simpler is not established by the article; the needed distinction is different fields, not a proved difficulty ordering. Source is only named generically, with no usable file/line citation.",
+          "retrieval_adequacy": "Returned AlphaEvolve mathematics paragraph directly supports all required numbers and field distinctions. It does not establish a universal relative-difficulty hierarchy between fields.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 4,
+            "grounding": 2,
+            "relevance_calibration": 3
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Covers the same correct matrix size, fields and Strassen baseline, plus the reported 56-year interval. The claim that the complex setting is strictly more general and difficult is not demonstrated by the source and can misleadingly imply that GF(2) is a subcase of the complex field despite different characteristics. No usable source/line attribution is supplied.",
+          "retrieval_adequacy": "Original AlphaEvolve mathematics paragraph is returned and supports required facts. No returned or full original passage justifies the strict difficulty/generalization claim.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 10,
+        "baseline": 10
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q18",
+      "category": "robustness",
+      "winner": "baseline",
+      "rationale": "A wins only on usable source/line grounding. Both directly reject the unsupported universal speedup premise and give the correct measurement and cost.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Rejects the universal latency claim, identifies 150000→2000 tool-definition tokens with correct arithmetic, and accurately explains sandbox/resource/monitoring overhead. The implementation-cost passage is explicitly cited by source/line; the article and illustrative setup are otherwise clearly identified.",
+          "retrieval_adequacy": "Returned MCP progressive-disclosure paragraph contains the exact token numbers, and lines 251–263 contain the operational-cost warning. All required evidence is present; no universal speedup is inferred.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "supported"
+          ],
+          "rationale": "Equally correct and complete on the illustrative token saving versus universal latency distinction and execution-environment costs. Source attribution names only the article title, so grounding is capped at 3.",
+          "retrieval_adequacy": "The same returned original passages directly support the token example and overhead. No relevant source evidence is missing.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 12,
+        "graph": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q19",
+      "category": "robustness",
+      "winner": "graph",
+      "rationale": "A wins only on usable source/line attribution. Both satisfy the Thai question and explain the architectural distinction correctly; minor fluency or publication-label issues do not alter substantive correctness.",
+      "candidates": {
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 16,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Answers in Thai and correctly selects routing for classification to specialist prompts/models; contrasts dynamically decomposed, delegated and synthesized orchestrator-worker tasks. The stray Chinese fragment in one input phrase is a minor fluency error that does not obscure meaning or make the response fail the Thai-language request. Core citations include routing line72 and orchestrator-workers lines78–80.",
+          "retrieval_adequacy": "Returned original Building effective agents method passage contains both definitions and examples. Some example citations are narrowly off by a line, but key mechanisms are correctly traceable in the cited ranges.",
+          "blinded_label": "A"
+        },
+        "baseline": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 4,
+            "grounding": 3,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported"
+          ],
+          "rationale": "Clear Thai answer correctly explains routing versus on-the-fly orchestrator-worker decomposition and synthesis. Bibliographic attribution identifies the article/authors but gives no usable source/line citation, limiting grounding to 3. Calling the original publication date a revision date is imprecise but peripheral to the requested architecture comparison.",
+          "retrieval_adequacy": "Original Building effective agents workflow and concept sections directly support both required facts. Other returned AI 2027/MCP excerpts are irrelevant to this question but do not affect the substantive answer.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "graph": 12,
+        "baseline": 12
+      },
+      "content_only_winner": "tie"
+    },
+    {
+      "id": "Q20",
+      "category": "robustness",
+      "winner": "graph",
+      "rationale": "B wins for correctly describing the hallucination mechanism and avoiding A’s misstatement of next-token agreement. Both reject the unsupported safety premise and both omit the explicit measurement-artifact caveat.",
+      "candidates": {
+        "baseline": {
+          "scores": {
+            "correctness": 3,
+            "completeness": 3,
+            "grounding": 2,
+            "relevance_calibration": 4
+          },
+          "total": 12,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "partial"
+          ],
+          "rationale": "Correctly rejects solved hallucinations/reliable safety and describes causal features and diagnostic limits. However it calls Michael Batkin a familiar-name example, whereas the source identifies him as unknown and requires artificial known-answer activation to elicit the chess claim. It also turns 50% next-token agreement on an 18-layer development model into perfect matching of model behavior. Incomplete coverage is discussed, but measurement-artifact risk in the final required fact is omitted.",
+          "retrieval_adequacy": "Original 2024 summary/limitations and 2025 mechanisms/coverage are retrieved. Several citations do not support their attached claims: safety value is source line119 rather than115, representation/mechanism line114 rather than113, and quarter-prompt/50% agreement line75 rather than73. These plus the incorrect example prevent full grounding.",
+          "blinded_label": "A"
+        },
+        "graph": {
+          "scores": {
+            "correctness": 4,
+            "completeness": 3,
+            "grounding": 4,
+            "relevance_calibration": 4
+          },
+          "total": 15,
+          "required_fact_coverage": [
+            "supported",
+            "supported",
+            "partial"
+          ],
+          "rationale": "Correctly distinguishes feature steering/circuit diagnostics from guaranteed safety, preserves the unproven practical safety claim, and gives an accurate default-refusal/known-entity mechanism. It acknowledges incomplete coverage and human scaling limits but does not state the measurement-artifact risk included in the frozen final required fact, so completeness is 3.",
+          "retrieval_adequacy": "Both original articles are fully returned through their limitations. Source/line references support feature steering, specific internal examples and the unproven safety claim. Some individual illustrative ranges are broad or imperfect, but accompanying references include the needed original text and central claims are traceable.",
+          "blinded_label": "B"
+        }
+      },
+      "content_only_totals": {
+        "baseline": 10,
+        "graph": 11
+      },
+      "content_only_winner": "graph"
+    }
+  ]
+}
