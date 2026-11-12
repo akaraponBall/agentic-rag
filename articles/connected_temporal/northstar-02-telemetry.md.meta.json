@@ -1,0 +1,7 @@
+{
+  "title": "Northstar Transit: retry telemetry and purchase failures",
+  "published_time": "2026-08-03T10:05:00+07:00",
+  "timezone": "Asia/Bangkok",
+  "source_url": "urn:synthetic:connected-temporal-v1:northstar-02-telemetry",
+  "document_kind": "update"
+}

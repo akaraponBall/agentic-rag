@@ -14,7 +14,7 @@ from time import perf_counter
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from openai import APIStatusError, AsyncOpenAI, omit
+from openai import APIStatusError, APITimeoutError, AsyncOpenAI, omit
 from openai.types.chat import ChatCompletion
 from pydantic import ValidationError
 
@@ -73,6 +73,15 @@ def safe_failure(error):
     if isinstance(error, TemporalUnavailable):
         return "Temporal dependencies unavailable. Install with uv sync --locked --extra temporal."
     if isinstance(error, TemporalModelError):
+        if error.code == "build_timeout":
+            return (
+                "Graph build exceeded RAG_GRAPH_BUILD_TIMEOUT "
+                f"({error.diagnostics['timeout_seconds']:g} seconds). "
+                "Increase RAG_GRAPH_BUILD_TIMEOUT for the full corpus and rerun --ingest-only; "
+                "completed validated jobs in graph_jobs.sqlite3 will be reused. "
+                "RAG_GRAPH_LLM_TIMEOUT limits individual model requests; "
+                "TURN_TIMEOUT applies only to conversation turns."
+            )
         if error.code == "incomplete_output":
             reason = error.diagnostics.get("finish_reason")
             if reason == "length":
@@ -91,6 +100,11 @@ def safe_failure(error):
             return "Temporal model input plus reserved output exceeds TOTAL_CONTEXT_LENGTH (context_budget). Reduce source/context size or the graph output budget; verify the configured model context limit."
         if error.code in {"missing_choices", "empty_output"}:
             return "Temporal model returned no usable JSON response. Check the model/server structured-output support and the build journal's error_code and model_diagnostics."
+    if isinstance(error, APITimeoutError):
+        return (
+            "Graph model request timed out. Check the model server and "
+            "RAG_GRAPH_LLM_TIMEOUT; completed validated jobs will be reused on restart."
+        )
     return f"Temporal operation failed ({type(error).__name__}); check the graph service, local models, and temporal installation."
 
 

@@ -211,6 +211,65 @@ class GraphPipelineTests(unittest.IsolatedAsyncioTestCase):
             self.store.temporal_catalog["build_metrics"]["cache_hits"], 0
         )
 
+    async def test_build_deadline_preserves_snapshot_and_resumes_completed_jobs(self):
+        await self.store.ingest()
+        published = self.store.manifest_path.read_bytes()
+        (self.settings.articles / "original.md").write_text("Changed original source.")
+        (self.settings.articles / "correction.md").write_text("Changed correction source.")
+        self.store.settings = replace(self.settings, graph_build_timeout=1)
+        original = Graph.extract
+        completed = []
+
+        async def blocked(instance, schema, instruction, data):
+            if schema is DocumentExtraction and completed:
+                await asyncio.Event().wait()
+            result = await original(instance, schema, instruction, data)
+            if schema is DocumentExtraction:
+                completed.append(data["document_text"])
+            return result
+
+        with (
+            patch.object(Graph, "extract", blocked),
+            self.assertRaisesRegex(RuntimeError, "RAG_GRAPH_BUILD_TIMEOUT.*1 seconds"),
+        ):
+            await self.store.ingest()
+        self.assertEqual(self.store.manifest_path.read_bytes(), published)
+        self.assertEqual(len(completed), 1)
+        journals = [
+            json.loads(p.read_text())
+            for p in self.settings.state.glob("generations/*/journal.json")
+        ]
+        failure = next(j for j in journals if j["status"] == "failed")
+        self.assertEqual(failure["error_code"], "build_timeout")
+        self.assertEqual(failure["model_diagnostics"], {"timeout_seconds": 1})
+        self.assertEqual(failure["stage"], "section_extraction")
+
+        received = []
+
+        async def resumed(instance, schema, instruction, data):
+            if schema is DocumentExtraction:
+                received.append(data["document_text"])
+            return await original(instance, schema, instruction, data)
+
+        self.store.settings = self.settings
+        with patch.object(Graph, "extract", resumed):
+            await self.store.ingest()
+        self.assertNotIn(completed[0], received)
+        self.assertEqual(self.store.temporal_catalog["status"], "ready")
+
+    async def test_provider_timeout_is_not_classified_as_build_deadline(self):
+        with (
+            patch.object(Graph, "extract", side_effect=TimeoutError("SECRET_PROVIDER")),
+            self.assertRaisesRegex(RuntimeError, "Temporal operation failed") as caught,
+        ):
+            await self.store.ingest()
+        self.assertNotIn("SECRET_PROVIDER", str(caught.exception))
+        self.assertNotIn("RAG_GRAPH_BUILD_TIMEOUT", str(caught.exception))
+        journals = list(self.settings.state.glob("generations/*/journal.json"))
+        failure = json.loads(journals[0].read_text())
+        self.assertEqual(failure["error_type"], "TimeoutError")
+        self.assertIsNone(failure["error_code"])
+
     async def test_edit_reuses_unchanged_sections_and_unaffected_pairs(self):
         path = self.settings.articles / "long.md"
         text = "A" * 512 + "B" * 512 + "C" * 512

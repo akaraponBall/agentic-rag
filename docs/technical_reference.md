@@ -479,7 +479,34 @@ Schema/JSON repair is separately bounded in the structured client; HTTP transpor
 retries remain disabled. Fix endpoint/service problems and restart ingestion;
 completed validated jobs are reused. No index/volume deletion is necessary.
 
+`error_code=build_timeout` identifies expiration of the entire
+`RAG_GRAPH_BUILD_TIMEOUT` budget, with its configured seconds in
+`model_diagnostics.timeout_seconds`. A provider timeout remains a separate failure;
+model request timeouts identify `RAG_GRAPH_LLM_TIMEOUT` in the startup diagnostic.
+The default build budget is 1,800 seconds for all sections, comparisons and graph
+writes combined, even when every individual model request meets its own deadline.
+For example, 30 sections averaging 82 seconds already need about 2,460 seconds,
+before relationship matching. When requests are progressing, increase the total
+budget and resume without changing sampling or clearing checkpoints:
+
+```bash
+RAG_GRAPH_BUILD_TIMEOUT=7200 uv run --extra temporal python -m agent_with_tools --ingest-only
+```
+
+Changing only a timeout preserves job cache identity. `TURN_TIMEOUT` does not
+affect ingestion. Raising a deadline allows more waiting; it does not speed up
+inference or guarantee completion within the new budget.
+
 ## Source metadata and citations
+
+The [connected temporal fixture](evaluation/connected-temporal-v1/README.md) provides
+24 fictional originals in `articles/connected_temporal/` with one strict publication
+sidecar each. Source hashes and independently authored relationship evidence live
+outside the ingestion directory. Its ingestion guide records an initial isolated
+attempt and the subsequent main-state build, which respects the single-owner lock
+and preserves the prior coherent snapshot until replacement publication.
+These sources expand the corpus, so earlier frozen evaluation inventories remain
+old-corpus records rather than a manifest of the expanded index.
 
 UTF-8 articles and their original text stay intact. Sidecars such as
 `report.md.meta.json` can specify `published_time`, `updated_time`, `timezone`,
@@ -723,3 +750,7 @@ split code/tables or Thai words. BM25 segmentation does not translate languages.
 Graph sampling can miss relationships and does not make missing edges negative
 facts. Embedded Qdrant is single-owner; a server-backed mode is future work.
 Model capability, source quality and evidence choice still determine answer quality.
+
+## Temporal relationship configuration evaluation v1
+
+The [12 added temporal questions and 20 original relationship controls](evaluation/temporal-relationships-v1/questions.md) were evaluated against the published 40-document snapshot, with one fresh-session response per configuration and question. The [report](evaluation/temporal-relationships-v1/report.md) records audited wins of baseline 7, graph-enabled 4, and 21 ties; the temporal subset had baseline 2, graph 1, and 9 ties. One baseline provider timeout is retained. Graph-enabled used 70% more reported runtime tokens, with no demonstrated useful saved-edge contribution. These are exploratory bundle-comparison findings with assistant-authored labels and same-deployment model judging, not an isolated edge-effect or release-quality claim.

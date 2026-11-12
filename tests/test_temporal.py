@@ -16,7 +16,7 @@ import httpx2 as httpx
 import numpy as np
 from agents import Agent, RunConfig, Runner, SQLiteSession
 from agents.tool_context import ToolContext
-from openai import AsyncOpenAI
+from openai import APITimeoutError, AsyncOpenAI
 from openai.types.chat import ChatCompletion
 
 from agent_with_tools.config import Settings
@@ -262,6 +262,13 @@ class TimeTests(unittest.TestCase):
 
 
 class ModelResponseTests(unittest.TestCase):
+    def test_model_request_timeout_identifies_request_budget_without_payload(self):
+        error = APITimeoutError(request=httpx.Request("POST", "http://SECRET_HOST/v1"))
+        message = safe_failure(error)
+        self.assertIn("RAG_GRAPH_LLM_TIMEOUT", message)
+        self.assertNotIn("RAG_GRAPH_BUILD_TIMEOUT", message)
+        self.assertNotIn("SECRET_HOST", message)
+
     @staticmethod
     def response(content="{}", finish_reason="stop"):
         return ChatCompletion.model_validate(

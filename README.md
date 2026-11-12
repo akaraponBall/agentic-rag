@@ -124,6 +124,12 @@ is retained for recovery and never silently substituted as current evidence.
 
 ### Updating articles and selecting the active snapshot
 
+The optional [connected temporal source corpus](docs/evaluation/connected-temporal-v1/README.md)
+adds 24 clearly fictional, linked reports under `articles/connected_temporal/`,
+with publication sidecars, corrections, version branches and effective-date histories.
+These are development sources for a later graph comparison, not measured graph-benefit
+results. Its guide records source validation and main-state ingestion readiness.
+
 After adding, editing or removing articles, close chat and rerun `--ingest-only`,
 or restart chat to prepare passages and enrich the graph in the background.
 Ingestion is application-controlled; asking the conversational agent does not
@@ -188,6 +194,18 @@ as the API response format; incomplete or truncated output is rejected. Preserve
 working state and correct the reported model/service issue before rerunning
 ingestion; deleting the index or graph volume is unnecessary. See
 [failure diagnosis](docs/technical_reference.md#diagnose-an-ingestion-failure).
+
+`RAG_GRAPH_BUILD_TIMEOUT` bounds the entire build, including all section and pair
+requests. The default 1,800 seconds can be too short for larger corpora on local
+models. If the journal shows a build timeout while requests are making progress,
+resume with a larger total budget, for example:
+
+```bash
+RAG_GRAPH_BUILD_TIMEOUT=7200 uv run --extra temporal python -m agent_with_tools --ingest-only
+```
+
+Completed validated jobs are reused. This override leaves `.env` unchanged;
+`RAG_GRAPH_LLM_TIMEOUT` controls individual requests and `TURN_TIMEOUT` controls chat.
 
 ### Metadata and historical questions
 
@@ -611,3 +629,5 @@ an index rebuild on startup. The new default therefore rebuilds an existing lega
 index on the next start. Failed rebuilds preserve the published snapshot. To retain
 the previous analyzer, set `RAG_BM25_MODE=legacy`. The local `.env` is not modified.
 PyThaiNLP data defaults to the model cache (or respects `PYTHAINLP_DATA` if set).
+
+The [temporal relationship evaluation v1](docs/evaluation/temporal-relationships-v1/report.md) adds 12 temporal cases to 20 original relationship questions and records a paired comparison on the expanded 40-document corpus. This exploratory run did not demonstrate a useful graph advantage; see the report for audited scores, token use, failures and graph-use attribution.

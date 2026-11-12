@@ -1,0 +1,130 @@
+{
+  "R01": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R02": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R03": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R04": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R05": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R06": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R07": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R08": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R09": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R10": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R11": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R12": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R13": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R14": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R15": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R16": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "R17": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R18": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R19": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "R20": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "T01": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "T02": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "T03": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "T04": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "T05": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "T06": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "T07": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "T08": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "T09": {
+    "A": "baseline",
+    "B": "graph"
+  },
+  "T10": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "T11": {
+    "A": "graph",
+    "B": "baseline"
+  },
+  "T12": {
+    "A": "graph",
+    "B": "baseline"
+  }
+}

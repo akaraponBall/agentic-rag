@@ -1,0 +1,7 @@
+# Frozen exploratory protocol
+
+32 paired questions: existing R01–R20 and additional T01–T12. One fresh-session turn per arm/question, sequential, alternating arm order, identical production prompt/model and configured limits. Existing main_agent_comparison runner; no ingestion. Passage-only baseline versus graph-capable tool bundle. Incident enrichment remains off. This estimates the available configuration bundle, not isolated edge causality. No independent held-out or repeat-stability claim. All failures count; no answer tuning or selective reruns.
+
+Only question text reaches the agent. References and exact source quotes remain evaluator-only. Historical cutoffs are explicit in questions; baseline can see later source text, so historical eligibility is judged in answers and graph filter use audited separately. No claim of matched publication-filter capabilities or cumulative evidence budgets.
+
+Primary outcome: paired question wins on assistant review of blinded answers. Score each required fact 0 (absent/wrong), 0.5 (partial), or 1 (correct); normalize to 0–4 correctness. Add 0–2 for citations/grounding and 0–2 for calibration/scope (8 total); zero all dimensions for failed turns. Equal totals tie. Record substantive errors and factual-only sensitivity. Single author/judge, synthetic overlapping source families and one repeat limit generalization. Audit graph calls and returned relationships separately; calls alone do not establish useful traversal. Report latency, tokens and failures.

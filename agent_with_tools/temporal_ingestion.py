@@ -678,6 +678,7 @@ async def prepare_generation(
     fallback = json.loads(canonical(catalog))
     validate_catalog(catalog, chunks)
     jobs = None
+    build_deadline = None
     started = perf_counter()
     try:
         if defer:
@@ -688,11 +689,21 @@ async def prepare_generation(
         else:
             jobs = GraphJobs(s)
             adapter = factory(s, name, workspace, generation, dimension)
-            async with asyncio.timeout(s.graph_build_timeout):
+            async with asyncio.timeout(s.graph_build_timeout) as build_deadline:
                 await adapter.open()
                 await adapter.initialize()
                 await build_catalog(adapter, catalog, s, jobs)
     except BaseException as error:
+        # Distinguish the whole-build deadline from timeouts raised by a provider.
+        if (
+            isinstance(error, TimeoutError)
+            and build_deadline is not None
+            and build_deadline.expired()
+        ):
+            error = TemporalModelError(
+                "build_timeout",
+                diagnostics={"timeout_seconds": s.graph_build_timeout},
+            )
         model_metrics = getattr(adapter, "model_metrics", {})
         if adapter:
             await adapter.close()

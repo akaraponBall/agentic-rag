@@ -1,0 +1,7 @@
+{
+  "title": "HarborSync stable advisory: repeated ERR-401 can duplicate uploads",
+  "published_time": "2026-07-02T14:30:00+07:00",
+  "timezone": "Asia/Bangkok",
+  "source_url": "urn:synthetic:connected-temporal-v1:harbor-02-advisory",
+  "document_kind": "report"
+}
