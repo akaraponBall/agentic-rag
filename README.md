@@ -1,323 +1,45 @@
-# Agentic RAG with local models
+# Agentic RAG
 
-A terminal knowledge assistant built with the **OpenAI Agents SDK**, local OpenAI-compatible chat/embedding models, and **Qdrant semantic + BM25 retrieval**. The agent chooses when to search, rephrase a query, or read neighboring chunks before answering. SQLite sessions preserve conversation history. Concise JSONL logs provide local diagnostics, and optional Langfuse Cloud tracing visualizes model and tool activity.
+A terminal knowledge assistant built with the **OpenAI Agents SDK**, a choice of DGX or OpenRouter for model calls, and **Qdrant semantic + BM25 retrieval**. It can also discover and query CSV datasets in embedded SQLite. SQLite sessions preserve conversation history, and Langfuse traces model and tool activity when configured.
 
 Local ingestion and retrieval use direct `@function_tool` tools. Optional Exa MCP provides web search and page fetching using the supplied `mcp.exa.json` configuration. Local article chat also works without web access.
-
-The document graph adds an optional **book index** alongside unchanged Qdrant
-dense/BM25 chunks. Graphiti supplies structured LLM extraction from bounded
-source sections; the application owns FalkorDB document nodes and source-supported
-relationships. It does not use automatic Graphiti entities or episodic nodes.
-The feature defaults to **off**. See the [technical reference](docs/technical_reference.md)
-for its current behavior, operating procedures and recorded evaluation limits.
 
 ## Documentation
 
 - [Technical reference](docs/technical_reference.md): comprehensive current implementation, tools, state, configuration and validation records for developers and AI agents.
 - [System architecture](docs/system_architecture.md): component connections, startup and the main agent's question-to-answer workflow.
-- [Roadmap](docs/roadmap.md): proposed work, starting with an answer comparison with and without graph capability.
+- [Roadmap](docs/roadmap.md): proposed improvements.
 
 ## Quick start
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), and a running OpenAI-compatible model server. The CLI terminal reader supports Linux, macOS, and WSL. Your chat model/server must support **tool calling**, not just text generation.
+Requirements include Python 3.12+, [uv](https://docs.astral.sh/uv/), a tool-capable chat model, and an OpenAI-compatible embedding service. The CLI terminal reader supports Linux, macOS, and WSL.
 
 ```bash
 uv sync --locked
 ```
 
-Create `.env` using [.env.example](.env.example) as a reference. Keep an existing working `.env`; do not overwrite its credentials. Minimal configuration:
+Use the grouped, commented settings in [.env.example](.env.example) as a guide for your local `.env`. The example selects DGX, which uses `LLM_API_KEY` and `RAG_LLM_MODEL`.
 
 ```dotenv
-LLM_SERVER=http://localhost:8000/v1
+DGX_MODEL_CALL=true
 LLM_API_KEY=local
 RAG_LLM_MODEL=gemma4
 RAG_EMBEDDING_MODEL=embeddinggemma
 ```
 
-The defaults match [the local-model notebook](notebooks/3_agentic_rag_with_local_model.ipynb). Model names must match your endpoint's deployment names. Set `EMBEDDING_SERVER` and optionally `EMBEDDING_API_KEY` if embeddings use a different endpoint. Exported environment variables take precedence over `.env`.
+Set `DGX_MODEL_CALL=false` and supply `OPENROUTER_API_KEY`, `MODEL_NAME`, and `EMBEDDING_MODEL` in `.env` to use OpenRouter for both LLM calls and embeddings. Use OpenRouter model IDs for both models. This route sends article text and search queries to the embedding endpoint, and sends prompts, history, and evidence supplied to the LLM to OpenRouter. The CLI masks the configured OpenRouter LLM model name and API key in its logs and optional Langfuse traces. [OpenRouter embedding API](https://openrouter.ai/docs/api/api-reference/embeddings/create-embeddings)
+
+With `DGX_MODEL_CALL` unset, LLM calls use `LLM_SERVER`, which defaults to the DGX URL. For DGX and existing local configurations, embeddings use `EMBEDDING_SERVER` and `EMBEDDING_API_KEY` when supplied and otherwise use `LLM_SERVER` and `LLM_API_KEY`. Changing the embedding endpoint or model rebuilds the index on startup. Exported environment variables take precedence over `.env`.
 
 LLM calls prefer the **Responses API** (`OpenAIResponsesModel`). If the server returns a missing/unsupported route (HTTP 404, 405, or 501) or an explicit Responses-not-supported error (HTTP 400 or 422), the CLI retries that model call with **Chat Completions** (`OpenAIChatCompletionsModel`) and uses it for the rest of the process. Each restart tries Responses first again. Model-not-found, authentication, rate-limit, network, and other server/request errors remain visible; they do not trigger fallback. API fallback appears in the conversation log and in `--verbose` diagnostics. SQLite continues to supply conversation history for both APIs; fallback does not restart the turn or repeat completed tool actions.
 
 Put UTF-8 `.md`, `.markdown`, or `.txt` files in `articles/`, including subdirectories. Then run:
 
 ```bash
-uv run python -m agent_with_tools
+uv run -m agent_with_tools
 ```
 
-Startup shows an index-preparation spinner before opening the chat prompt. Unchanged articles reuse the saved index. With temporal mode off, no Docker, Qdrant HTTP service, hosted OpenAI model, or GUI is needed. FastEmbed downloads small BM25 language resources on first use; subsequent runs use its local cache.
-
-## Document graph enrichment
-
-The graph adds document relationships alongside the existing **PyThaiNLP tokenizer,
-Qdrant semantic search, BM25, passage chunking and RRF ranking**, which remain
-unchanged. Relationships are discovery leads: the agent follows them, retrieves
-original passages using existing tools, and answers with source citations.
-
-Graph tools are `search_document_graph`, `get_document_relationships` and
-`read_document`. Use returned IDs with `search_articles(document_ids=[...])` to
-retrieve evidence from connected documents. The graph stores `AppDocument` nodes
-and supported `APP_RELATED_SUBJECT`, `APP_SAME_INCIDENT`, `APP_ELABORATES`,
-`APP_UPDATES`, `APP_CORRECTS` and `APP_CONTRADICTS` edges, with exact source spans
-and certainty. Graphiti supplies structured model calls, without automatic entity
-or episodic ingestion. Chronology alone never establishes a semantic relationship.
-
-### Run and check readiness
-
-Keep your existing `.env` and articles. The model must support structured Chat
-Completions (`json_schema` by default, or `json_object`). Start Docker first; on
-WSL enable Docker Desktop integration.
-
-To enable both retrieval methods, set these in `.env` alongside your existing
-model and embedding settings:
-
-```dotenv
-RAG_TEMPORAL_MODE=required
-RAG_BM25_MODE=bilingual
-RAG_BM25_LANGUAGE=english
-FALKORDB_HOST=127.0.0.1
-FALKORDB_PORT=6379
-RAG_GRAPH_EVENT_ENRICHMENT=false
-```
-
-Keep both BM25 variables: `bilingual` enables English–Thai processing, while
-`english` configures the English analyzer; PyThaiNLP handles Thai separately.
-Document relationships work with incident enrichment disabled.
-
-```bash
-uv sync --locked --extra temporal
-docker compose -f compose.temporal.yaml up -d
-
-# Blocking prebuild; required failures preserve the published snapshot.
-uv run --extra temporal python -m agent_with_tools --ingest-only
-
-# See which retrieval tools the model chooses.
-uv run --extra temporal python -m agent_with_tools --verbose
-```
-
-The commands use `RAG_TEMPORAL_MODE` from `.env`; an inline override is unnecessary
-when it is already set there. Keep the model/embedding servers running and close
-any other process using the same state directory before ingestion.
-
-Inside chat, test both methods with:
-
-> Use passage search and document relationships to explain MCP and how code
-> execution changes its use. Follow relevant document links, inspect supporting
-> passages, and cite the original sources.
-
-Look for `search_articles`, `search_document_graph`, `get_document_relationships`,
-and source reads in verbose diagnostics. Both methods are available, but the agent
-selects tools according to the question; enabling the graph does not force every
-answer to use it.
-
-An unchanged ready graph reuses state without extraction/matching. Otherwise chat
-publishes current passages with graph status `pending`, then enriches through the
-same store owner. Graph failures leave ordinary search usable. Closing chat
-cancels in-flight work safely; next startup resumes from completed request jobs.
-Use `--ingest-only` to finish a build independently of a conversation. Never run
-two processes against the same embedded state directory or bypass its lock.
-
-`off` (default) makes no graph connections. During blocking ingestion, `required`
-fails on graph errors and retains the prior snapshot; `optional` can publish current
-passages with graph unavailability. Chat in either enabled mode enriches in the
-background and reports pending/failed availability. The previous coherent snapshot
-is retained for recovery and never silently substituted as current evidence.
-
-### Updating articles and selecting the active snapshot
-
-The optional [connected temporal source corpus](docs/evaluation/connected-temporal-v1/README.md)
-adds 24 clearly fictional, linked reports under `articles/connected_temporal/`,
-with publication sidecars, corrections, version branches and effective-date histories.
-These are development sources for a later graph comparison, not measured graph-benefit
-results. Its guide records source validation and main-state ingestion readiness.
-
-After adding, editing or removing articles, close chat and rerun `--ingest-only`,
-or restart chat to prepare passages and enrich the graph in the background.
-Ingestion is application-controlled; asking the conversational agent does not
-invoke a rebuild, and the running process does not automatically watch file edits.
-
-A corpus change creates a new complete graph generation. Existing selected
-sections and pair decisions reuse valid cached results; new or changed sections
-and newly shortlisted pairs require model calls. Recomputed shortlists can add
-previously unevaluated pairs between existing documents. The builder writes all
-current nodes and selected relationships to the replacement graph rather than
-appending directly to the active one. Ordinary Qdrant ingestion retains its
-existing complete passage-index rebuild when the corpus changes.
-
-After validation, the application atomically publishes the graph name and source
-catalog reference in `RAG_STATE_DIR/index.json`. Graph tools use that active
-generation; the model does not select database snapshots. The previous coherent
-snapshot is referenced by `previous-index.json` for recovery. Creation time alone
-does not make a graph active, and failed/unpublished graphs are not used as current
-evidence. Chat history uses the Qdrant fingerprint, so background graph completion
-does not switch the conversation's history key.
-
-### Bounded graph processing
-
-These graph-only defaults favor speed and selective coverage:
-
-| Setting | Default | Purpose |
-|---|---:|---|
-| `RAG_GRAPH_SECTION_BYTES` | `12000` | Maximum UTF-8 bytes per extraction section. |
-| `RAG_GRAPH_MAX_SECTIONS` | `4` | Selected sections per article, always retaining the first. |
-| `RAG_GRAPH_CANDIDATE_LIMIT` | `4` | Neighbor shortlist and optional incident candidate limit. |
-| `RAG_GRAPH_EVIDENCE_LIMIT` | `3` | Evidence passages per comparison side; each at most 2,000 UTF-8 bytes. |
-| `RAG_GRAPH_CONCURRENCY` | `1` | Concurrent section requests; raise after measuring model capacity. |
-| `RAG_GRAPH_REASONING_EFFORT` | `low` | Graph reasoning, independent of chat `REASONING_EFFORT`. |
-| `RAG_GRAPH_EVENT_ENRICHMENT` | `false` | Opt-in incident/timeline extraction and reconciliation. |
-
-The builder extracts selected sections, sending text once, aggregates metadata
-without another model call, and compares candidate documents using relevant
-original passages. It never rewrites source articles or ordinary passage chunks.
-`graph_coverage` reports total/selected/processed sections. Sampling deliberately
-accepts missed relationships; an absent edge does not prove unrelatedness.
-
-Validated section extractions, empty/nonempty pair decisions and optional incident
-comparisons persist in `RAG_STATE_DIR/graph_jobs.sqlite3`. Keys include actual input,
-schema, instructions and model/deployment/output/reasoning identity. Unchanged
-selected sections survive edits elsewhere; unrelated pair decisions survive corpus
-updates. Invalid cached evidence is revalidated/recomputed. Failed requests have
-bounded repairs and resume on restart. Old `document_cache` files are not used by
-this pipeline and may remain on disk.
-
-Every graph request reserves at most `min(RAG_GRAPH_LLM_MAX_TOKENS, 4096)` output
-tokens. The former whole-document 32,768-token recipe is historical, not needed by
-this design. Context must still fit schema/input plus reserved output. Timeouts
-limit waiting, not inference speed. See [.env.example](.env.example) and the
-[operations guide](docs/technical_reference.md#graph-configuration).
-
-Graph build journals under `RAG_STATE_DIR/generations/<id>/journal.json` record
-stage, status, safe failure diagnostics and job/model timing statistics. Evidence
-selectors are application-defined IDs rather than character offsets, and an invalid
-selector receives one repair before the job fails. Cached selectors are validated
-again before reuse. Structured calls include the JSON schema in the prompt as well
-as the API response format; incomplete or truncated output is rejected. Preserve
-working state and correct the reported model/service issue before rerunning
-ingestion; deleting the index or graph volume is unnecessary. See
-[failure diagnosis](docs/technical_reference.md#diagnose-an-ingestion-failure).
-
-`RAG_GRAPH_BUILD_TIMEOUT` bounds the entire build, including all section and pair
-requests. The default 1,800 seconds can be too short for larger corpora on local
-models. If the journal shows a build timeout while requests are making progress,
-resume with a larger total budget, for example:
-
-```bash
-RAG_GRAPH_BUILD_TIMEOUT=7200 uv run --extra temporal python -m agent_with_tools --ingest-only
-```
-
-Completed validated jobs are reused. This override leaves `.env` unchanged;
-`RAG_GRAPH_LLM_TIMEOUT` controls individual requests and `TURN_TIMEOUT` controls chat.
-
-### Metadata and historical questions
-
-An optional `article.md.meta.json` supplies source metadata without altering text:
-
-```json
-{"published_time": "2026-09-02", "timezone": "Asia/Bangkok", "document_kind": "update"}
-```
-
-`known_by` restricts graph discovery/relationships by publication availability;
-unknown dates are excluded. Reads and ordinary passage searches do not apply that
-cutoff: the agent must use admitted document IDs. Original sources and Qdrant
-passages remain available during partial/failed graph enrichment. Legacy event
-search/timeline tools remain available in enabled modes, but require explicit
-`RAG_GRAPH_EVENT_ENRICHMENT=true` for populated incident metadata. See
-[query semantics](docs/technical_reference.md#historical-query-semantics).
-
-Optional tool filters use JSON `null` when unused. For example, unrestricted
-`search_articles` uses `document_ids: null`; `[]` intentionally selects no documents.
-Scoped IDs must come from active retrieval results, never placeholders or filenames.
-Unused date filters (`known_by`, `event_start`, `event_end`, `valid_at`) accept JSON
-`null`, empty/whitespace strings, and strings `"None"` or `"null"` (case-insensitive).
-They all mean no date constraint; prefer JSON `null`. Actual requested cutoffs must
-be supplied as dates or offset timestamps. Other malformed dates still fail.
-Invalid arguments return recovery guidance; retries must retain any requested scope or
-publication cutoff. The configured per-question tool-call budget still applies.
-The model-facing tool guidance includes a complete graph-search JSON example and
-explains that strict schemas require nullable fields explicitly. Document IDs come
-from `documents[].document_id`; filenames, chunk IDs and event IDs are not substitutes.
-Graph search already expands saved one-hop links; use relationship lookup when
-additional links are needed, then retrieve original passages for answer evidence.
-
-### Test and evaluate
-
-```bash
-RAG_TEMPORAL_MODE=off uv run --extra temporal python -m unittest discover -s tests -v
-ruff check agent_with_tools evaluations/temporal tests/test_graph_pipeline.py tests/test_temporal*.py
-ty check agent_with_tools evaluations/temporal tests/test_graph_pipeline.py tests/test_temporal*.py
-
-# Running FalkorDB; isolated ownership/reopen checks, no model requests.
-RAG_RUN_FALKORDB_TESTS=1 uv run --extra temporal python -m unittest tests.test_temporal_integration -v
-
-# Actual models and copied articles; isolated retained state alongside the report.
-uv run --extra temporal python -m evaluations.temporal.graph_benchmark --output /tmp/graph-benchmark.json
-```
-
-The benchmark measures cold/reused ingestion, job/model counts and timings,
-section/pair coverage, zero query-time extraction and ordinary result stability.
-It retains isolated state and its uniquely owned graph for inspection. Tests also
-cover background isolation, recovery, incremental edits and source-backed correction
-discovery. These checks do not establish held-out answer accuracy or production
-capacity on unspecified hardware/workloads. Historical temporal runners explicitly
-enable incident enrichment and retain their separate quality limitations.
-See the [measured redesign validation](docs/technical_reference.md#bounded-graph-validation) for the
-test results and four-article live benchmark.
-
-For the 20-question end-to-end comparison of the main agent with and without graph
-tools, see the [results and recommendation](docs/evaluation/report.md),
-[evaluation protocol](docs/evaluation/protocol.md), and
-[frozen Q&A dataset](docs/evaluation/main_agent_dataset.json). The runner uses the
-existing ready index, copies Qdrant under its owner lock, and never rebuilds it:
-
-```bash
-uv run --locked --extra temporal python -m evaluations.main_agent_comparison --dataset docs/evaluation/main_agent_dataset.json --output docs/evaluation/run
-```
-
-Use a new output directory for a new experiment; `--resume` continues only missing
-turns in a compatible run. Results retain complete answers, tool evidence and
-request-to-answer timings. Answer judgments are separate from automatic metrics.
-
-### Visualize the published graph
-
-After a successful enabled ingestion, print the active graph name without opening
-another embedded Qdrant client. This respects a custom `RAG_STATE_DIR` in `.env`:
-
-```bash
-uv run --extra temporal python - <<'PY'
-import json
-from agent_with_tools.config import Settings
-
-state = Settings.load().state
-temporal = json.loads((state / "index.json").read_text()).get("temporal", {})
-if temporal.get("status") != "ready":
-    raise SystemExit("No ready temporal graph is published; inspect startup diagnostics.")
-print(temporal["graph_name"])
-PY
-```
-
-Open `http://127.0.0.1:3000`, connect Browser to the local FalkorDB service if
-prompted, and select that exact graph name. Display document relationships on
-the canvas with this read-only query (stored application labels):
-
-```cypher
-MATCH (d:AppDocument)-[r]->(other:AppDocument)
-WHERE type(r) IN ['APP_RELATED_SUBJECT', 'APP_SAME_INCIDENT', 'APP_ELABORATES',
-                 'APP_UPDATES', 'APP_CORRECTS', 'APP_CONTRADICTS']
-RETURN d, r, other LIMIT 50
-```
-
-Include isolated/unprocessed documents by querying nodes directly:
-
-```cypher
-MATCH (d:AppDocument) RETURN d LIMIT 50
-```
-
-Inspect source/revision/extraction status and relationship `evidence`/`certainty`.
-See the
-[inspection queries](docs/technical_reference.md#browser-inspection) for support
-fields and legacy compatibility edges. Browser is a relationship view, not a
-timeline UI; it does not apply `known_by`. Publication sorting does not establish
-updates, corrections or contradictions. Never select an old graph as a substitute
-when the active manifest is unavailable.
+Startup prepares semantic and BM25 article retrieval and automatically imports any CSVs it finds. Both stores run inside the CLI process. If your Langfuse keys are configured, the same command traces article and CSV questions. Unchanged articles reuse the saved index. FastEmbed may download BM25 language resources on first use.
 
 ## Chat and conversation history
 
@@ -347,9 +69,7 @@ Startup
   -> KnowledgeStore in the CLI process
   -> invoke ingest_articles @function_tool directly, under application control
   -> discover, chunk, embed, and stage Qdrant
-  -> publish ordinary retrieval; reuse a ready graph or mark enrichment pending
-  -> bounded graph sections/checkpoints and matching in the background
-  -> verify and publish the new app-owned FalkorDB document graph/catalog
+  -> verify and atomically publish the Qdrant snapshot
 
 Conversation
   question + SQLiteSession history
@@ -357,8 +77,6 @@ Conversation
     -> search_articles (optional document_ids) / read_article_chunk tools
     -> Qdrant evidence with filenames, line ranges, and chunk IDs
     -> further searches/reads or a source-referenced answer
-    -> optional document discovery / relationships -> original document reads
-    -> filtered Qdrant passages or retained event search/timeline evidence
 
 Optional web research
   Agents SDK -> Exa MCP -> web search / page fetching -> URL-cited answer
@@ -367,11 +85,8 @@ Optional web research
 ### Ingestion
 
 The program always invokes the ingestion tool before creating the chat agent.
-The LLM receives the local search/read tools, temporal tools when enabled, and
-configured MCP tools; it cannot rebuild the corpus during a conversation.
-Chunking and embedding are internal ingestion steps. Enabled graph preparation
-also calls the local model internally for bounded section extraction and selected
-relationship comparisons. Its sampling and caches do not change passage chunking.
+The agent receives article search and read tools, plus any available CSV and
+configured MCP tools. The application controls corpus ingestion.
 
 Articles are split into overlapping character windows, preferring paragraph/line/word boundaries. Defaults: 1,000 characters with 200 characters of overlap. Source offsets and line ranges are preserved. Local dense embeddings are requested in batches; The bilingual BM25 adapter segments Thai with PyThaiNLP `newmm`, preserves identifiers, and retains English Snowball stemming, with Qdrant computing IDF. Original text goes unchanged to the embedding model.
 
@@ -386,9 +101,7 @@ A fingerprint covers article contents and relevant indexing settings. If unchang
 `search_articles(query, limit=4, document_ids=None)` performs both dense and BM25 searches, with 40 candidates per branch and Qdrant reciprocal rank fusion (RRF). It returns 1–8 full chunks. `read_article_chunk(chunk_id, neighbors=1)` reads a known chunk with up to two adjacent chunks on each side. Keyword-only matches remain eligible even when dense search finds other documents.
 An optional list of at most 100 `document_ids` restricts both branches before
 ranking/limiting; JSON `null` means corpus-wide search and `[]` selects no documents.
-Results identify document ID
-and revision. In enabled modes, `read_document` pages up to 12,000 original source
-characters with citation locations and `next_offset`.
+Results identify document ID and revision.
 
 The model may search again or inspect surrounding evidence. Defaults cap each terminal turn at eight model invocations (`MAX_MODEL_CALLS_PER_TURN`), ten tool executions (`MAX_TOOL_CALLS_PER_TURN`), and 180 seconds (`TURN_TIMEOUT`). These are independent limits; one model invocation can request multiple tools. Results contain source metadata for citations; RRF scores are rankings, not confidence probabilities. Answer grounding and citation formatting still depend on the model and require evaluation.
 
@@ -418,11 +131,9 @@ MAX_TOOL_CALLS_PER_TURN=24
 
 These are the only supported environment names for the two budgets, and both
 require positive integers. Defaults remain eight model invocations and ten
-combined local/MCP tool calls. Restart the CLI after changing `.env`; a graph
-rebuild is unnecessary. `TURN_TIMEOUT` still bounds the whole question, including
+combined local/MCP tool calls. Restart the CLI after changing `.env`. `TURN_TIMEOUT` still bounds the whole question, including
 model requests and tools, and the context/output limits remain independent.
-Graph ingestion model calls use graph-specific settings and are outside these
-conversational budgets. A failed or interrupted turn is removed from persisted
+A failed or interrupted turn is removed from persisted
 history while earlier completed turns remain.
 
 ### Diagnostics and Python logging
@@ -451,7 +162,7 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com
 
 Use your project's region: EU `https://cloud.langfuse.com`, US `https://us.cloud.langfuse.com`, or Japan `https://jp.cloud.langfuse.com`. Do not commit or share secret keys. `auto` enables tracing when both keys are present; neither key keeps it off. Partial credentials fail with a configuration error. `true` requires both keys; `false` disables tracing even with keys configured.
 
-Run the CLI normally. Each question creates a `rag-turn` trace with the question and final answer, nested agent/model/tool observations, available token usage, model inputs/outputs, and tool arguments/results. Turns share the corpus-namespaced SQLite session ID. A `langfuse_trace` JSONL event contains the trace ID for correlation. The default OpenAI tracing exporter is removed; traces go only through the Langfuse integration. Configured model, embedding, and Langfuse credentials are redacted from exported span attributes. Public article and conversation text are sent to the configured Langfuse service.
+Run the CLI normally. Each question creates a `rag-turn` trace with the question and final answer, nested agent/model/tool observations, available token usage, model inputs/outputs, and tool arguments/results. Turns share the corpus-namespaced SQLite session ID. A `langfuse_trace` JSONL event contains the trace ID for correlation. The default OpenAI tracing exporter is removed; traces go only through the Langfuse integration. Configured model, embedding, and Langfuse credentials are redacted from exported span attributes. Traces can include conversation text, article passages, and CSV query results.
 
 OpenTelemetry span attributes default to a 4096-item budget in this application because OpenInference expands messages and tool schemas into individual attributes. Set `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` to override it. Smaller budgets can drop payloads and trigger "Attributes dict is full" warnings. The trace graph contains these observations:
 
@@ -474,14 +185,18 @@ To move to self-hosting later, change `LANGFUSE_BASE_URL` and the project keys. 
 
 ## Configuration
 
+See [.env.example](.env.example) for a comment above each setting. The table lists runtime defaults when a setting is absent. The example explicitly sets `DGX_MODEL_CALL=true`.
+
 | Setting | Default | Purpose |
 |---|---|---|
-| `LLM_SERVER` | Required | OpenAI-compatible base URL, normally ending in `/v1` |
-| `LLM_API_KEY` | `local` | Chat endpoint credential |
-| `RAG_LLM_MODEL` | `gemma4` | Chat deployment name |
+| `DGX_MODEL_CALL` | Unset | `true` selects DGX at `http://10.10.10.187:4000/v1`, `false` selects OpenRouter at `https://openrouter.ai/api/v1`, and unset uses `LLM_SERVER` |
+| `LLM_SERVER` | `http://10.10.10.187:4000/v1` | Default embedding base URL and LLM base URL when the selector is unset |
+| `LLM_API_KEY` | `local` | Local LLM credential and the default embedding credential |
+| `RAG_LLM_MODEL` | `gemma4` | Local LLM deployment name |
+| `OPENROUTER_API_KEY` / `MODEL_NAME` / `EMBEDDING_MODEL` | Required with `DGX_MODEL_CALL=false` | OpenRouter credential, LLM model ID, and embedding model ID |
 | `REASONING_EFFORT` | Unset | Optional reasoning effort: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`; supported values depend on the model/server |
 | `RAG_EMBEDDING_MODEL` | `embeddinggemma` | Embedding deployment name |
-| `EMBEDDING_SERVER` / `EMBEDDING_API_KEY` | Chat endpoint/credential | Optional separate embedding service |
+| `EMBEDDING_SERVER` / `EMBEDDING_API_KEY` | `LLM_SERVER` / `LLM_API_KEY` | Optional overrides for local embeddings |
 | `RAG_ARTICLES_DIR` | `articles/` | Article directory; legacy `online_articles/` is used if the default is absent |
 | `RAG_STATE_DIR` | `.rag/` | Index, history, logs, and BM25 cache |
 | `RAG_CHUNK_CHARS` / `RAG_OVERLAP_CHARS` | `1000` / `200` | Character-based chunking |
@@ -490,18 +205,14 @@ To move to self-hosting later, change `LANGFUSE_BASE_URL` and the project keys. 
 | `RAG_THAI_DICTIONARY` | unset | Optional UTF-8 dictionary, one additional Thai term per line |
 | `RAG_BM25_LANGUAGE` | `english` | FastEmbed analyzer language in legacy mode; keep `english` in bilingual mode |
 | `RAG_SEARCH_EMBEDDING_TIMEOUT` | `10` | Query embedding HTTP timeout in seconds; no HTTP retries before local BM25 fallback |
+| `RAG_CSV_DIR` | `structured_data/` beside the article directory | Folder scanned for CSVs at startup |
+| `RAG_CSV_ENCODING` / `RAG_CSV_DELIMITER` | Unset | Optional encoding and delimiter overrides |
+| `RAG_CSV_ALIASES` | `false` | Enable LLM-generated English and Thai search aliases |
 | `TOTAL_CONTEXT_LENGTH` | `32768` | Set to the actual model-server context limit |
 | `OUTPUT_TOKENS_PER_TURN` | `2000` | Per-call completion limit |
 | `MAX_MODEL_CALLS_PER_TURN` | `8` | Maximum model invocations per question, including the final answer. |
 | `MAX_TOOL_CALLS_PER_TURN` | `10` | Maximum combined local/MCP tool calls per question; independent of model invocations. |
 | `TURN_TIMEOUT` | `180` | Turn deadline in seconds |
-| `RAG_TEMPORAL_MODE` | `off` | `off`, `optional`, `required`; see [temporal setup](#document-graph-enrichment) |
-| `FALKORDB_HOST` / `FALKORDB_PORT` | `127.0.0.1` / `6379` | Optional temporal graph service |
-| `RAG_GRAPH_STRUCTURED_OUTPUT` | `json_schema` | Graph extraction format; explicit `json_object` also supported |
-| `RAG_GRAPH_LLM_MAX_TOKENS` / `RAG_GRAPH_LLM_TIMEOUT` | `4096` / `60` | Separate graph output budget and per-request timeout |
-| `RAG_GRAPH_BUILD_TIMEOUT` / `RAG_GRAPH_QUERY_TIMEOUT` | `1800` / `5` | Whole graph build / per-retrieval graph deadline, seconds |
-| `RAG_GRAPH_SOURCE_TIMEZONE` | `Asia/Bangkok` | Local calendar-day interpretation |
-| `RAG_GRAPH_DEPLOYMENT_REVISION` | unset | Force graph rebuilding when weights change under a model name |
 | `LANGFUSE_ENABLED` | `auto` | Enable with both keys present; `true` requires keys, `false` disables tracing |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | Unset | Langfuse project credentials, separate from model credentials |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Langfuse project region or self-hosted endpoint |
@@ -565,15 +276,8 @@ agent_with_tools/
   cli.py               terminal, SDK loop, history, diagnostics, lifecycle
   tools.py             direct @function_tool definitions
   store.py             chunking, embedding, ingestion, Qdrant retrieval
-  documents.py         immutable source catalogs, sidecars, provenance validation
-  temporal_models.py   validated source spans, dates, extraction contracts
-  temporal.py          lazy Graphiti/FalkorDB adapter and explicit local clients
-  temporal_ingestion.py graph generations, bounded matching and publication
-  graph_sections.py    graph-only sectioning, sampling and metadata aggregation
-  graph_jobs.py        validated SQLite checkpoints, caching and bounded repairs
-  temporal_retrieval.py retained source-backed event search and timelines
-  document_retrieval.py document cards, one-hop relationships, original source pages
-  temporal_admin.py    explicit ownership-checked orphan cleanup
+  documents.py         stable document IDs and atomic index metadata
+  structured/          SQLite catalog, CSV ingestion, queries and citations
   logging_config.py    concise JSONL summaries and console/Bangkok formatting
   observability.py     optional Langfuse tracing, masking, and export lifecycle
   terminal.py          Rich rendering and prompt_toolkit input/history
@@ -586,23 +290,10 @@ articles/              source articles
 mcp.exa.json           keyless Exa web search/fetch configuration
 notebooks/             earlier RAG experiments
 tests/                 retrieval, logging, SDK, lifecycle, and MCP-extension tests
-evaluations/temporal/   synthetic temporal corpus, model runners, measured reports
-compose.temporal.yaml  opt-in FalkorDB/Browser service and persistent volume
 docs/                  technical reference, system architecture and roadmap
 ```
 
 Local state: `.rag/qdrant/` contains embedded Qdrant persistence; `.rag/index.json` identifies the published snapshot; `.rag/conversations.sqlite3` contains conversation history. Only one CLI can open a given embedded Qdrant directory at a time. Use another state directory for independent experiments. A standalone Qdrant server would require a future store integration; the current CLI always uses embedded mode. Do not delete a lock file to bypass a running instance.
-
-Enabled temporal state also includes `.rag/workspace.json`, checksummed source
-catalogs/build journals under `.rag/generations/`, and `.rag/previous-index.json`.
-Graph data lives in the Compose volume. Graph policy 3 rebuilds earlier graph
-generations in a new owned graph without changing the Qdrant index identity.
-Old Qdrant payloads missing document identities still require their existing one-time
-migration. Graph-only rebuilds reuse compatible passages and validated request jobs
-under `.rag/graph_jobs.sqlite3`. Old whole-document cache files are unused. Failed
-blocking required rebuilds preserve the published snapshot; background failures
-leave current passages usable and retain the prior coherent snapshot for recovery.
-Validation uses isolated state and never migrates the user's live `.rag`.
 
 ## Tests and current limits
 
@@ -630,16 +321,29 @@ index on the next start. Failed rebuilds preserve the published snapshot. To ret
 the previous analyzer, set `RAG_BM25_MODE=legacy`. The local `.env` is not modified.
 PyThaiNLP data defaults to the model cache (or respects `PYTHAINLP_DATA` if set).
 
-The [temporal relationship evaluation v1](docs/evaluation/temporal-relationships-v1/report.md) adds 12 temporal cases to 20 original relationship questions and records a paired comparison on the expanded 40-document corpus. This exploratory run did not demonstrate a useful graph advantage; see the report for audited scores, token use, failures and graph-use attribution.
-
 ## Query CSV files
 
-Place CSVs in `structured_data/` beside the article directory. Startup scans nested directories and imports changed files before chat. An empty or missing directory keeps article-only startup independent of PostgreSQL. For the local pilot, set `PGPASSWORD` in your shell to a private database password, then run
+Place CSVs in `structured_data/` beside the article directory, or set
+`RAG_CSV_DIR` explicitly. With the default article directory, the sample is
+already in the right place. The CLI imports new or changed CSVs into embedded SQLite
+at startup. It needs no database password or separate service.
 
 ```bash
-uv sync --locked --extra structured
-docker compose -f compose.structured.yaml up -d
-uv run --extra structured python -m agent_with_tools
+uv run -m agent_with_tools
 ```
 
-To try the proposal's example without adding files to your corpus, set `RAG_CSV_DIR=evaluations/structured/fixtures`. Ask “Which Bangkok station recorded the highest 24-hour rainfall on 1 November 2026?” The expected citation points to data record 2 in the imported version of `export_11.csv`. Use `--ingest-only` to publish the tables and exit. Configuration, permissions, and recovery are in the [structured CSV reference](docs/technical_reference.md#structured-csv-pilot).
+Try these questions with the [sample CSV](structured_data/sample_bike_rentals.csv).
+
+| Question | Expected answer |
+| --- | --- |
+| How many bikes were rented at each station in September 2026? | Canal Market 134, Civic Plaza 125, Riverside Park 110 |
+| Which stations tied for the most rentals on September 2, 2026? | Canal Market and Civic Plaza, 55 each, data records 4 and 5 |
+
+`search_csv` matches keywords against filenames, headers, units, and optional aliases.
+`inspect_csv` reads the chosen dataset's metadata. `query_csv` runs read-only SQL
+against its rows. Core metadata is generated during import. Set
+`RAG_CSV_ALIASES=true` to add LLM-generated aliases.
+
+Use `--ingest-only` to import articles and CSVs and then exit. The SQLite catalog is
+rebuilt from the source CSVs on first use after upgrading from PostgreSQL.
+See [how to inspect the catalog directly](docs/technical_reference.md#inspect-csv-metadata-in-sqlite).

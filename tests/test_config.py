@@ -1,4 +1,4 @@
-"""Reasoning-effort configuration, isolated from the user's .env."""
+"""Settings tests isolated from the user's .env."""
 
 import os
 import tempfile
@@ -18,6 +18,79 @@ class ConfigTests(unittest.TestCase):
             patch("agent_with_tools.config.load_dotenv"),
         ):
             return Settings.load()
+
+    def test_explicit_dgx_uses_private_server_and_model(self):
+        settings = self.limits(
+            {
+                "DGX_MODEL_CALL": " TRUE ",
+                "LLM_API_KEY": "private-key",
+                "RAG_LLM_MODEL": "private-model",
+                "OPENROUTER_API_KEY": "unused-key",
+                "MODEL_NAME": "unused/model",
+                "EMBEDDING_MODEL": "unused/embedding",
+                "EMBEDDING_SERVER": "http://embedding-fixture/v1",
+                "EMBEDDING_API_KEY": "embedding-key",
+                "RAG_EMBEDDING_MODEL": "private-embedding",
+            }
+        )
+        self.assertEqual(settings.endpoint, "http://10.10.10.187:4000/v1")
+        self.assertEqual(settings.api_key, "private-key")
+        self.assertEqual(settings.model, "private-model")
+        self.assertEqual(settings.embedding_endpoint, "http://embedding-fixture/v1")
+        self.assertEqual(settings.embedding_key, "embedding-key")
+        self.assertEqual(settings.embedding_model, "private-embedding")
+        self.assertIsNone(settings.private_model_name)
+
+    def test_openrouter_uses_its_own_key_and_model(self):
+        settings = self.limits(
+            {
+                "DGX_MODEL_CALL": "false",
+                "OPENROUTER_API_KEY": "router-key",
+                "MODEL_NAME": "vendor/router-model",
+                "EMBEDDING_MODEL": "vendor/router-embedding",
+                "EMBEDDING_SERVER": "http://embedding-fixture/v1",
+                "EMBEDDING_API_KEY": "embedding-key",
+                "RAG_EMBEDDING_MODEL": "private-embedding",
+                "LLM_API_KEY": "private-key",
+                "RAG_LLM_MODEL": "private-model",
+            }
+        )
+        self.assertEqual(settings.endpoint, "https://openrouter.ai/api/v1")
+        self.assertEqual(settings.api_key, "router-key")
+        self.assertEqual(settings.model, "vendor/router-model")
+        self.assertEqual(settings.private_model_name, settings.model)
+        self.assertEqual(settings.embedding_endpoint, "https://openrouter.ai/api/v1")
+        self.assertEqual(settings.embedding_key, "router-key")
+        self.assertEqual(settings.embedding_model, "vendor/router-embedding")
+        self.assertNotIn("router-key", repr(settings))
+        self.assertNotIn("vendor/router-model", repr(settings))
+
+    def test_unset_selector_keeps_existing_local_server(self):
+        settings = self.limits(
+            {
+                "OPENROUTER_API_KEY": "unused-key",
+                "MODEL_NAME": "unused/model",
+            }
+        )
+        self.assertEqual(settings.endpoint, "http://fixture/v1")
+        self.assertEqual(settings.model, "gemma4")
+        self.assertEqual(settings.api_key, "local")
+
+    def test_openrouter_requires_key_and_both_models(self):
+        for key in ("MODEL_NAME", "OPENROUTER_API_KEY", "EMBEDDING_MODEL"):
+            overrides = {
+                "DGX_MODEL_CALL": "false",
+                "OPENROUTER_API_KEY": "router-key",
+                "MODEL_NAME": "vendor/router-model",
+                "EMBEDDING_MODEL": "vendor/router-embedding",
+                key: " ",
+            }
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                self.limits(overrides)
+
+    def test_invalid_route_fails_configuration(self):
+        with self.assertRaisesRegex(ValueError, "DGX_MODEL_CALL"):
+            self.limits({"DGX_MODEL_CALL": "typo"})
 
     def test_independent_turn_limits(self):
         default = self.limits({})
@@ -67,28 +140,6 @@ class ConfigTests(unittest.TestCase):
     def test_invalid_reasoning_effort(self):
         with self.assertRaisesRegex(ValueError, "REASONING_EFFORT"):
             self.load("typo")
-
-    def test_graph_settings_do_not_change_chat_or_passage_configuration(self):
-        env = {
-            "LLM_SERVER": "http://fixture/v1",
-            "REASONING_EFFORT": "high",
-            "RAG_GRAPH_REASONING_EFFORT": "low",
-            "RAG_GRAPH_MAX_SECTIONS": "2",
-            "RAG_GRAPH_EVENT_ENRICHMENT": "true",
-        }
-        with (
-            patch.dict(os.environ, env, clear=True),
-            patch("agent_with_tools.config.load_dotenv"),
-        ):
-            settings = Settings.load()
-        self.assertEqual(settings.reasoning_effort, "high")
-        self.assertEqual(settings.graph_reasoning_effort, "low")
-        self.assertEqual(settings.graph_max_sections, 2)
-        self.assertTrue(settings.graph_event_enrichment)
-        self.assertEqual(
-            (settings.chunk_chars, settings.overlap_chars, settings.bm25_mode),
-            (1000, 200, "bilingual"),
-        )
 
     def test_dotenv_settings_and_exported_precedence(self):
         with tempfile.TemporaryDirectory() as tmp:

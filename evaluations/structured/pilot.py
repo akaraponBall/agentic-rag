@@ -20,7 +20,7 @@ from agent_with_tools.config import Settings
 from agent_with_tools.model import ModelCaller
 from agent_with_tools.observability import Observability
 from agent_with_tools.prompts import INSTRUCTIONS
-from agent_with_tools.structured.catalog import REVISION, Catalog, connect, scan
+from agent_with_tools.structured.catalog import REVISION, Catalog, scan
 from agent_with_tools.structured.enrichment import enrich
 from agent_with_tools.structured.tools import INSTRUCTIONS as CSV_INSTRUCTIONS
 from agent_with_tools.structured.tools import TOOLS
@@ -68,7 +68,7 @@ CASES = [
 async def run(root, baseline_only):
     settings = Settings.load()
     logger = logging.getLogger("csv_pilot")
-    catalog = Catalog(root, f"uid-{os.getuid()}")
+    catalog = Catalog(root, f"uid-{os.getuid()}", root.parent / "catalog.sqlite3")
     started = perf_counter()
     catalog.prepare(scan(root), logger)
     print(
@@ -91,7 +91,7 @@ async def run(root, baseline_only):
                 name="CSV pilot",
                 instructions=INSTRUCTIONS + CSV_INSTRUCTIONS,
                 model=ModelCaller(settings.model, client, logger),
-                tools=TOOLS,
+                tools=list(TOOLS),
                 model_settings=ModelSettings(
                     max_tokens=settings.output_tokens, parallel_tool_calls=False
                 ),
@@ -108,12 +108,12 @@ async def run(root, baseline_only):
                 catalog.aliases = aliases
                 if aliases:
                     await enrich(catalog, client, settings.model, logger)
-                    with connect() as db:
+                    with catalog.connect(readonly=True) as db:
                         jobs = db.execute(
                             """SELECT f.path,e.attempts,e.tokens,e.terms IS NOT NULL
-                            FROM rag_csv.enrichments e JOIN rag_csv.files f ON f.current_version=e.version
-                            WHERE f.id=ANY(%s::uuid[]) AND e.revision=%s""",
-                            (catalog.scanned, REVISION),
+                            FROM enrichments e JOIN files f ON f.current_version=e.version
+                            WHERE f.id IN (SELECT value FROM json_each(?)) AND e.revision=?""",
+                            (json.dumps(catalog.scanned), REVISION),
                         ).fetchall()
                     print(
                         json.dumps(

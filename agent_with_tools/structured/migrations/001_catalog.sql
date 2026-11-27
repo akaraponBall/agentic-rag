@@ -1,23 +1,18 @@
-CREATE SCHEMA IF NOT EXISTS rag_csv;
-CREATE TABLE IF NOT EXISTS rag_csv.files (
-    id uuid PRIMARY KEY, path text NOT NULL, principal text NOT NULL,
-    current_version uuid
+CREATE TABLE IF NOT EXISTS files (
+    id TEXT PRIMARY KEY, path TEXT NOT NULL, principal TEXT NOT NULL,
+    current_version TEXT REFERENCES versions(id)
 );
-CREATE TABLE IF NOT EXISTS rag_csv.access (
-    file_id uuid REFERENCES rag_csv.files, principal text NOT NULL,
+CREATE TABLE IF NOT EXISTS access (
+    file_id TEXT NOT NULL REFERENCES files(id), principal TEXT NOT NULL,
     PRIMARY KEY (file_id, principal)
 );
-CREATE TABLE IF NOT EXISTS rag_csv.versions (
-    id uuid PRIMARY KEY, file_id uuid NOT NULL REFERENCES rag_csv.files,
-    checksum text NOT NULL, original bytea NOT NULL,
-    status text NOT NULL CHECK (status IN ('pending','published','failed')),
-    columns jsonb, row_count bigint, UNIQUE(file_id,checksum)
+CREATE TABLE IF NOT EXISTS versions (
+    id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES files(id),
+    checksum TEXT NOT NULL, original BLOB NOT NULL,
+    columns TEXT NOT NULL, row_count INTEGER NOT NULL, UNIQUE(file_id, checksum)
 );
-CREATE TABLE IF NOT EXISTS rag_csv.enrichments (
-    version uuid REFERENCES rag_csv.versions, revision text,
-    attempts integer NOT NULL DEFAULT 0, terms jsonb, tokens integer,
-    PRIMARY KEY(version, revision)
+CREATE TABLE IF NOT EXISTS enrichments (
+    version TEXT NOT NULL REFERENCES versions(id), revision TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, terms TEXT, tokens INTEGER,
+    PRIMARY KEY (version, revision)
 );
-GRANT USAGE ON SCHEMA rag_csv TO rag_csv_reader;
-GRANT SELECT ON rag_csv.files, rag_csv.access, rag_csv.enrichments TO rag_csv_reader;
-GRANT SELECT(id,file_id,checksum,status,columns,row_count,original) ON rag_csv.versions TO rag_csv_reader;

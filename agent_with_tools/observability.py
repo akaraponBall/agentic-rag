@@ -36,7 +36,10 @@ class Observability:
         set_tracing_disabled(True)
         set_trace_processors([])
         if private:
-            logger.info("Cloud tracing disabled for CSV sessions.", extra={"event": "observability"})
+            logger.info(
+                "Cloud tracing disabled for CSV sessions.",
+                extra={"event": "observability"},
+            )
             return
         flag = os.getenv("LANGFUSE_ENABLED", "auto").strip().lower()
         if flag not in {"auto", "true", "false"}:
@@ -59,11 +62,10 @@ class Observability:
 
         secrets = (
             settings.api_key,
+            getattr(settings, "private_model_name", None),
             settings.embedding_key,
             public,
             secret,
-            getattr(settings, "falkordb_username", None),
-            getattr(settings, "falkordb_password", None),
         )
 
         def mask_spans(*, params):

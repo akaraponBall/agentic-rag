@@ -4,9 +4,9 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import uuid
-from contextlib import contextmanager
-from itertools import batched
+from contextlib import closing, contextmanager
 from pathlib import Path
 from time import perf_counter
 
@@ -29,46 +29,40 @@ def scan(root):
     )
 
 
-def connect():
-    try:
-        import psycopg
-    except ImportError:
-        raise RuntimeError(
-            "Install the CSV driver with uv sync --locked --extra structured."
-        ) from None
-    return psycopg.connect(
-        os.getenv("RAG_CSV_DSN", "host=127.0.0.1 port=55432 dbname=rag user=postgres"),
-        connect_timeout=5,
-    )
-
-
-@contextmanager
-def reader():
-    with connect() as db:
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        db.execute("SET LOCAL ROLE rag_csv_reader")
-        db.execute("SET LOCAL statement_timeout = '4s'")
-        yield db
-
-
 def table(version):
-    return "rag_csv.v_" + uuid.UUID(str(version)).hex
+    return "v_" + uuid.UUID(str(version)).hex
+
+
+def catalog_path(state: Path, principal: str) -> Path:
+    return state / "structured" / principal / "catalog.sqlite3"
 
 
 class Catalog:
-    def __init__(self, root, principal):
+    def __init__(self, root: Path, principal: str, path: Path):
         self.root = root.resolve()
         self.principal = principal
-        self.scanned = []
+        self.path = path.resolve()
+        self.scanned: list[str] = []
         self.aliases = os.getenv("RAG_CSV_ALIASES", "false").lower() == "true"
+
+    @contextmanager
+    def connect(self, *, readonly=False):
+        uri = self.path.as_uri() + ("?mode=ro" if readonly else "?mode=rwc")
+        with closing(sqlite3.connect(uri, uri=True, timeout=4)) as db, db:
+            db.execute("PRAGMA foreign_keys = ON")
+            if readonly:
+                deadline = perf_counter() + 4
+                db.set_progress_handler(lambda: int(perf_counter() >= deadline), 1000)
+                db.execute("BEGIN")
+            yield db
 
     def prepare(self, paths, logger):
         errors = []
         imported = reused = 0
         try:
-            with connect() as db:
-                db.execute("SELECT pg_advisory_xact_lock(723831921)")
-                db.execute(
+            self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+            with self.connect() as db:
+                db.executescript(
                     (Path(__file__).parent / "migrations/001_catalog.sql").read_text()
                 )
         except Exception as error:
@@ -80,9 +74,11 @@ class Catalog:
         for path in paths:
             relative = path.relative_to(self.root).as_posix()
             try:
-                file_id = uuid.uuid5(
-                    uuid.NAMESPACE_URL,
-                    json.dumps([self.principal, str(self.root), relative]),
+                file_id = str(
+                    uuid.uuid5(
+                        uuid.NAMESPACE_URL,
+                        json.dumps([self.principal, str(self.root), relative]),
+                    )
                 )
                 start = perf_counter()
                 raw = path.read_bytes()
@@ -113,123 +109,100 @@ class Catalog:
 
     def publish(self, file_id, relative, raw):
         digest = hashlib.sha256(raw).hexdigest()
-        version = uuid.uuid5(file_id, digest)
-        # Session lock spans the durable reservation and the publication transaction.
-        with connect() as db:
-            db.execute(
-                "SELECT pg_advisory_lock(hashtextextended(%s,0))", (str(file_id),)
-            )
+        version = str(uuid.uuid5(uuid.UUID(file_id), digest))
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             created = db.execute(
-                "INSERT INTO rag_csv.files VALUES (%s,%s,%s,NULL) ON CONFLICT DO NOTHING RETURNING id",
+                "INSERT OR IGNORE INTO files(id,path,principal) VALUES (?,?,?)",
                 (file_id, relative, self.principal),
-            ).fetchone()
+            ).rowcount
             if created:
-                db.execute(
-                    "INSERT INTO rag_csv.access VALUES (%s,%s)",
-                    (file_id, self.principal),
-                )
+                db.execute("INSERT INTO access VALUES (?,?)", (file_id, self.principal))
             existing = db.execute(
-                "SELECT status FROM rag_csv.versions WHERE id=%s", (version,)
+                "SELECT 1 FROM versions WHERE id=?", (version,)
             ).fetchone()
-            if existing == ("published",):
-                db.execute(
-                    "UPDATE rag_csv.files SET current_version=%s WHERE id=%s AND current_version IS DISTINCT FROM %s",
-                    (version, file_id, version),
-                )
-                self.enqueue(db, version)
-                return False
             if existing is None:
-                db.execute(
-                    """INSERT INTO rag_csv.versions(id,file_id,checksum,original,status)
-                       VALUES (%s,%s,%s,%s,'pending')""",
-                    (version, file_id, digest, raw),
-                )
-            db.commit()
-            try:
                 records = Records(
                     raw, os.getenv("RAG_CSV_ENCODING"), os.getenv("RAG_CSV_DELIMITER")
                 )
                 columns = records.columns()
-                fields = ", ".join(f"{c['id']} {c['type']}" for c in columns)
+                fields = ", ".join(
+                    f"{c['id']} {'NUMERIC' if c['type'] == 'numeric' else 'TEXT'}"
+                    for c in columns
+                )
                 name = table(version)
                 db.execute(
-                    f"CREATE TABLE {name} (source_record bigint PRIMARY KEY, {fields})"
+                    f"CREATE TABLE {name} (source_record INTEGER PRIMARY KEY, {fields})"
                 )
-                count = 0
-                with db.cursor().copy(f"COPY {name} FROM STDIN") as copy:
-                    for batch in batched(records.rows(), 500):
-                        for count, row in batch:
-                            copy.write_row((count, *(value or None for value in row)))
-                db.execute(f"GRANT SELECT ON {name} TO rag_csv_reader")
+                placeholders = ", ".join("?" for _ in range(len(columns) + 1))
                 db.execute(
-                    """UPDATE rag_csv.versions SET status='published',columns=%s,row_count=%s WHERE id=%s""",
-                    (json.dumps(columns), count, version),
+                    """INSERT INTO versions(id,file_id,checksum,original,columns,row_count)
+                       VALUES (?,?,?,?,?,0)""",
+                    (version, file_id, digest, raw, json.dumps(columns)),
                 )
+                count = db.executemany(
+                    f"INSERT INTO {name} VALUES ({placeholders})",
+                    (
+                        (ordinal, *(value or None for value in row))
+                        for ordinal, row in records.rows()
+                    ),
+                ).rowcount
                 db.execute(
-                    "UPDATE rag_csv.files SET current_version=%s WHERE id=%s",
-                    (version, file_id),
+                    "UPDATE versions SET row_count=? WHERE id=?", (count, version)
                 )
-                self.enqueue(db, version)
-            except Exception:
-                db.rollback()
-                db.execute(
-                    "UPDATE rag_csv.versions SET status='failed' WHERE id=%s",
-                    (version,),
-                )
-                db.commit()
-                raise
-        return True
-
-    @staticmethod
-    def enqueue(db, version):
-        db.execute(
-            """INSERT INTO rag_csv.enrichments(version,revision) VALUES (%s,%s)
-                   ON CONFLICT DO NOTHING""",
-            (version, REVISION),
-        )
+            db.execute(
+                "UPDATE files SET current_version=? WHERE id=?", (version, file_id)
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO enrichments(version,revision) VALUES (?,?)",
+                (version, REVISION),
+            )
+        return existing is None
 
     def entries(self, db, version=None):
         rows = db.execute(
             """
             SELECT f.id,f.path,v.id,v.checksum,v.columns,v.row_count,e.terms
-            FROM rag_csv.files f JOIN rag_csv.versions v ON v.id=f.current_version
-            JOIN rag_csv.access a ON a.file_id=f.id
-            LEFT JOIN rag_csv.enrichments e ON e.version=v.id AND e.revision=%s
-            WHERE a.principal=%s AND f.id=ANY(%s::uuid[]) AND v.status='published'
-              AND (%s::uuid IS NULL OR v.id=%s) ORDER BY f.path
-        """,
-            (REVISION, self.principal, self.scanned, version, version),
+            FROM files f JOIN versions v ON v.id=f.current_version
+            JOIN access a ON a.file_id=f.id
+            LEFT JOIN enrichments e ON e.version=v.id AND e.revision=?
+            WHERE a.principal=? AND f.id IN (SELECT value FROM json_each(?))
+              AND (? IS NULL OR v.id=?) ORDER BY f.path
+            """,
+            (REVISION, self.principal, json.dumps(self.scanned), version, version),
         ).fetchall()
         return [
             {
-                "dataset_id": str(fid),
+                "dataset_id": fid,
                 "path": path,
-                "version": str(vid),
+                "version": vid,
                 "checksum": digest,
-                "columns": columns,
+                "columns": json.loads(columns),
                 "row_count": count,
-                "generated_terms": terms if self.aliases else None,
+                "generated_terms": json.loads(terms)
+                if self.aliases and terms
+                else None,
             }
             for fid, path, vid, digest, columns, count, terms in rows
         ]
 
     def resolve(self, db, version):
-        rows = self.entries(db, uuid.UUID(version))
+        rows = self.entries(db, str(uuid.UUID(version)))
         if not rows:
             raise ValueError("Dataset version unavailable.")
         return rows[0]
 
     def scope(self):
-        with reader() as db:
+        with self.connect(readonly=True) as db:
             versions = [item["version"] for item in self.entries(db)]
         return hashlib.sha256(json.dumps(versions).encode()).hexdigest()
 
     def schema(self, version):
-        with reader() as db:
+        with self.connect(readonly=True) as db:
             return self.resolve(db, version)
 
     def search(self, keywords, filename=None):
-        with reader() as db:
+        with self.connect(readonly=True) as db:
             datasets = self.entries(db)
         words = re.findall(r"[a-z0-9]+", keywords.casefold())
         if re.search("[ก-๙]", keywords):
@@ -275,12 +248,12 @@ class Catalog:
         return [item for _, item in ranked[:5]]
 
     def original(self, version):
-        with reader() as db:
+        with self.connect(readonly=True) as db:
             row = db.execute(
-                """SELECT v.original FROM rag_csv.versions v
-                JOIN rag_csv.access a ON a.file_id=v.file_id
-                WHERE v.id=%s AND a.principal=%s AND v.status='published'""",
-                (uuid.UUID(version), self.principal),
+                """SELECT v.original FROM versions v
+                JOIN access a ON a.file_id=v.file_id
+                WHERE v.id=? AND a.principal=?""",
+                (str(uuid.UUID(version)), self.principal),
             ).fetchone()
             if row is None:
                 raise ValueError("Dataset version unavailable.")

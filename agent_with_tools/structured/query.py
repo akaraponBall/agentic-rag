@@ -1,11 +1,13 @@
 """Compile the finite analytical request language against a resolved schema."""
 
 import json
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .catalog import reader, table
+from .catalog import table
 
 
 class Spec(BaseModel):
@@ -82,8 +84,9 @@ def compile_query(dataset, query):
             if kind != "numeric" or right_kind != "numeric":
                 raise ValueError("Arithmetic requires numeric operands.")
             if measure.operator == "/":
+                expr = f"CAST({expr} AS REAL)"
                 right = f"NULLIF({right}, 0)"
-            expr = f"({expr})::numeric {measure.operator} ({right})"
+            expr = f"({expr}) {measure.operator} ({right})"
         outputs.append(f"m{number}")
         projections.append(f"{expr} AS m{number}")
     if not outputs:
@@ -106,8 +109,24 @@ def compile_query(dataset, query):
         else:
             if filt.value is None:
                 raise ValueError("Comparison filters require a value.")
-            predicates.append(f"{col} {ops[filt.op]} %s::{columns[col]}")
-            params.append(filt.value)
+            value = filt.value
+            if columns[col] == "numeric":
+                try:
+                    number = Decimal(value)
+                    if not number.is_finite():
+                        raise InvalidOperation
+                    value = str(number)
+                except InvalidOperation:
+                    raise ValueError(
+                        "Numeric filters require a finite number."
+                    ) from None
+            elif columns[col] == "date":
+                try:
+                    value = date.fromisoformat(value).isoformat()
+                except ValueError:
+                    raise ValueError("Date filters require an ISO date.") from None
+            predicates.append(f"{col} {ops[filt.op]} ?")
+            params.append(value)
     sql = f"SELECT {', '.join(projections)} FROM {table(dataset['version'])}"
     if predicates:
         sql += " WHERE " + " AND ".join(predicates)
@@ -128,11 +147,11 @@ def compile_query(dataset, query):
     order.extend(col for col in stable if col != key)
     if order:
         sql += " ORDER BY " + ", ".join(order)
-    return sql + " LIMIT %s", [*params, query.limit + 1]
+    return sql + " LIMIT ?", [*params, query.limit + 1]
 
 
 def execute(catalog, version, query):
-    with reader() as db:
+    with catalog.connect(readonly=True) as db:
         dataset = catalog.resolve(db, version)
         sql, params = compile_query(dataset, query)
         citation = {
@@ -151,24 +170,19 @@ def execute(catalog, version, query):
             raise ValueError(
                 "Citation exceeds the output budget. Select fewer columns or filters."
             )
-        # Limit each serialized row on the server before sending it to Python.
-        # Use a named cursor so a large projection never buffers the entire result.
-        with db.cursor(name="csv_result") as cursor:
-            cursor.execute(
-                f"""SELECT CASE WHEN octet_length(row_to_json(r)::text)<=24000
-                               THEN row_to_json(r)::text END FROM ({sql}) r""",
-                params,
-            )
-            while row := cursor.fetchone():
-                (payload,) = row
-                if payload is None or len(result["rows"]) == query.limit:
-                    result["truncated"] = True
-                    break
-                # Keep exact PostgreSQL decimals across JSON serialization.
-                parsed = json.loads(payload, parse_float=str)
-                budget -= len(json.dumps(parsed, ensure_ascii=False).encode()) + 2
-                if budget < 0:
-                    result["truncated"] = True
-                    break
-                result["rows"].append(parsed)
+        cursor = db.execute(sql, params)
+        names = [column[0] for column in cursor.description]
+        for row in cursor:
+            if len(result["rows"]) == query.limit:
+                result["truncated"] = True
+                break
+            parsed = {
+                name: str(value) if isinstance(value, float) else value
+                for name, value in zip(names, row, strict=True)
+            }
+            budget -= len(json.dumps(parsed, ensure_ascii=False).encode()) + 2
+            if budget < 0:
+                result["truncated"] = True
+                break
+            result["rows"].append(parsed)
         return result

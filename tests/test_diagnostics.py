@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import httpx
+import httpx2 as httpx
 from agents.exceptions import ModelBehaviorError
 from agents.items import ModelResponse
 from agents.usage import Usage
@@ -18,11 +18,8 @@ from openai import APITimeoutError
 from agent_with_tools.cli import Diagnostics, log_turn_error
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.tools import (
-    get_document_relationships,
     read_article_chunk,
-    read_document,
     search_articles,
-    search_document_graph,
 )
 
 
@@ -94,9 +91,6 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                 for tool, expected in (
                     (search_articles, "Searching internal articles"),
                     (read_article_chunk, "Reading an article passage"),
-                    (search_document_graph, "Finding documents and graph metadata"),
-                    (get_document_relationships, "Finding related documents"),
-                    (read_document, "Reading original document text"),
                     (
                         SimpleNamespace(name="web_search_exa"),
                         "Searching the web with Exa",
@@ -115,121 +109,9 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                         '{"status":"error","message":"private payload"}',
                     )
                     self.assertIn("Tool returned", messages[-1])
-                self.assertEqual(diagnostics.tool_calls, 7)
+                self.assertEqual(diagnostics.tool_calls, 4)
                 self.assertIn("Model request 1", messages[0])
                 self.assertNotIn("private payload", "\n".join(messages))
-            finally:
-                close_logging(logger)
-
-    async def test_document_metadata_and_chunk_references_are_not_passages(self):
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            redirect_stderr(io.StringIO()) as console,
-        ):
-            logger, path = configure_logging(Path(tmp), "documents", verbose=True)
-            diagnostics = Diagnostics(logger, None, [])
-            try:
-                document = {
-                    "document_id": "doc-one",
-                    "source": "report.md",
-                    "summary": "PRIVATE_DOCUMENT_SUMMARY",
-                    "chunks": [{"chunk_id": "ref-only"}],
-                }
-                for tool, payload in (
-                    (
-                        search_document_graph,
-                        {
-                            "status": "ok",
-                            "documents": [document],
-                            "next_offset": 4,
-                            "chunks": [{"chunk_id": "ref-only"}],
-                        },
-                    ),
-                    (
-                        get_document_relationships,
-                        {
-                            "status": "ok",
-                            "relationships": [
-                                {
-                                    "target_document_id": "doc-two",
-                                    "summary": "PRIVATE_RELATIONSHIP",
-                                }
-                            ],
-                            "documents": [document],
-                            "chunks": [],
-                        },
-                    ),
-                    (
-                        read_document,
-                        {
-                            "status": "ok",
-                            "document": document,
-                            "text": "PRIVATE_DOCUMENT_TEXT",
-                            "line_start": 1,
-                            "line_end": 2,
-                            "next_offset": 100,
-                        },
-                    ),
-                ):
-                    await diagnostics.on_tool_end(None, None, tool, json.dumps(payload))
-                self.assertEqual(diagnostics.chunks, set())
-                records = [json.loads(line) for line in path.read_text().splitlines()]
-                self.assertEqual([r["event"] for r in records], ["tool_result"] * 3)
-                self.assertEqual(
-                    records[0]["data"],
-                    {
-                        "tool": "search_document_graph",
-                        "documents": 1,
-                    },
-                )
-                self.assertEqual(records[1]["data"]["relationships"], 1)
-                for private in (
-                    "PRIVATE_DOCUMENT_SUMMARY",
-                    "PRIVATE_RELATIONSHIP",
-                    "PRIVATE_DOCUMENT_TEXT",
-                ):
-                    self.assertIn(private, console.getvalue())
-                    self.assertNotIn(private, path.read_text())
-            finally:
-                close_logging(logger)
-
-    async def test_document_metadata_with_passages_keeps_chunk_deduplication(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            logger, path = configure_logging(Path(tmp), "documents-and-passages")
-            diagnostics = Diagnostics(logger, None, [])
-            chunk = {
-                "chunk_id": "chunk-one",
-                "source": "report.md",
-                "line_start": 1,
-                "line_end": 2,
-                "text": "PRIVATE_PASSAGE",
-            }
-            try:
-                await diagnostics.on_tool_end(
-                    None,
-                    None,
-                    search_document_graph,
-                    {
-                        "status": "ok",
-                        "documents": [{"document_id": "doc-one"}],
-                        "chunks": [chunk, {"chunk_id": "reference-only"}],
-                    },
-                )
-                await diagnostics.on_tool_end(
-                    None, None, search_articles, {"chunks": [chunk]}
-                )
-                self.assertEqual(diagnostics.chunks, {"chunk-one"})
-                records = [json.loads(line) for line in path.read_text().splitlines()]
-                self.assertEqual(
-                    [r["event"] for r in records],
-                    [
-                        "tool_result",
-                        "context_chunks",
-                        "context_chunks",
-                    ],
-                )
-                self.assertEqual(records[-1]["data"]["new"], 0)
-                self.assertNotIn(chunk["text"], path.read_text())
             finally:
                 close_logging(logger)
 
@@ -386,9 +268,9 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                 None, None, "instructions", ["large input" * 100]
             )
         for _ in range(10):
-            await diagnostics.on_tool_start(None, None, read_document)
+            await diagnostics.on_tool_start(None, None, read_article_chunk)
         with self.assertRaisesRegex(RuntimeError, "10 tool calls"):
-            await diagnostics.on_tool_start(None, None, search_document_graph)
+            await diagnostics.on_tool_start(None, None, search_articles)
 
     async def test_configured_tool_budget_applies_to_local_and_external_tools(self):
         for maximum in (2, 24):
@@ -398,9 +280,9 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                 )
                 external = SimpleNamespace(name="external_search")
                 for index in range(maximum):
-                    tool = read_document if index % 2 == 0 else external
+                    tool = read_article_chunk if index % 2 == 0 else external
                     await diagnostics.on_tool_start(None, None, tool)
                 with self.assertRaisesRegex(
                     RuntimeError, f"MAX_TOOL_CALLS_PER_TURN={maximum}"
                 ):
-                    await diagnostics.on_tool_start(None, None, search_document_graph)
+                    await diagnostics.on_tool_start(None, None, search_articles)

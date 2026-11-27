@@ -9,12 +9,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import httpx
+import httpx2 as httpx
 from agents import Agent, function_tool
 from langfuse import Langfuse
 from openai import AsyncOpenAI
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from agent_with_tools.config import Settings
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.model import ModelCaller
 from agent_with_tools.observability import Observability
@@ -46,6 +47,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
         exporter = InMemorySpanExporter()
         logger = Mock()
         executed = []
+        model_name = "vendor/private-fixture-model"
 
         @function_tool
         async def lookup() -> str:
@@ -54,6 +56,10 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
             return "public passage with model-secret"
 
         def handle(request):
+            self.assertEqual(request.url.host, "openrouter.ai")
+            self.assertTrue(request.url.path.startswith("/api/v1/"))
+            self.assertEqual(request.headers["authorization"], "Bearer model-secret")
+            self.assertEqual(json.loads(request.content)["model"], model_name)
             if request.url.path.endswith("/responses"):
                 if fallback:
                     return httpx.Response(404, json={"error": {"message": "Not Found"}})
@@ -91,7 +97,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
                         "id": "resp_test",
                         "object": "response",
                         "created_at": 1,
-                        "model": "fixture",
+                        "model": model_name,
                         "status": "completed",
                         "output": output,
                         "usage": {
@@ -126,7 +132,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
                     "id": "chat_test",
                     "object": "chat.completion",
                     "created": 1,
-                    "model": "fixture",
+                    "model": model_name,
                     "choices": [
                         {
                             "index": 0,
@@ -147,32 +153,33 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
             return Langfuse(**kwargs, span_exporter=exporter)
 
         env = {
+            "DGX_MODEL_CALL": "false",
+            "OPENROUTER_API_KEY": "model-secret",
+            "MODEL_NAME": model_name,
+            "EMBEDDING_MODEL": "vendor/embedding-fixture",
             "LANGFUSE_PUBLIC_KEY": f"pk-fixture-{fallback}",
             "LANGFUSE_SECRET_KEY": "sk-fixture",
             "LANGFUSE_BASE_URL": "http://unused",
         }
         with (
             patch.dict(os.environ, env, clear=True),
+            patch("agent_with_tools.config.load_dotenv"),
             patch("langfuse.Langfuse", side_effect=make_client),
         ):
-            obs = Observability(
-                logger,
-                SimpleNamespace(
-                    api_key="model-secret", embedding_key="embedding-secret"
-                ),
-            )
+            settings = Settings.load()
+            obs = Observability(logger, settings)
             try:
                 async with AsyncOpenAI(
                     max_retries=0,
-                    api_key="model-secret",
-                    base_url="http://fixture/v1",
+                    api_key=settings.api_key,
+                    base_url=settings.endpoint,
                     http_client=httpx.AsyncClient(
                         transport=httpx.MockTransport(handle)
                     ),
                 ) as client:
                     agent = Agent(
                         name="local assistant",
-                        model=ModelCaller("fixture", client, logger),
+                        model=ModelCaller(settings.model, client, logger),
                         tools=[lookup],
                     )
                     # Long history used to evict input.value/model attributes at
@@ -231,6 +238,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
                     attrs = [dict(span.attributes) for span in spans]
                     serialized = json.dumps(attrs, default=str)
                     self.assertNotIn("model-secret", serialized)
+                    self.assertNotIn(model_name, serialized)
                     self.assertIn("[REDACTED]", serialized)
                     self.assertIn("fixture answer", serialized)
                     self.assertIn("public passage", serialized)

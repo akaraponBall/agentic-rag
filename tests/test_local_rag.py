@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2 as httpx
 from agents import SQLiteSession
 from agents.tool_context import ToolContext
 from fastembed import SparseTextEmbedding
@@ -39,89 +39,77 @@ CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 
 
 class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_document_tools_and_schemas_follow_temporal_mode(self):
-        ordinary = {"search_articles", "read_article_chunk"}
-        temporal = {
-            "search_document_graph",
-            "get_document_relationships",
-            "read_document",
-            "search_temporal_documents",
-            "get_event_timeline",
-        }
-        for mode in ("off", "optional", "required"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                settings = Settings(
-                    "http://unused/v1",
-                    "local",
-                    "fake",
-                    "fake",
-                    "http://unused/v1",
-                    "local",
-                    root / "articles",
-                    root / "state",
-                    temporal_mode=mode,
-                    max_turns=6,
-                    max_tool_calls=24,
-                )
-                store = SimpleNamespace(close=AsyncMock())
-                terminal = MagicMock()
-                terminal.ask = AsyncMock(side_effect=["Find related reports", "/quit"])
-                session = MagicMock()
-                session.get_items = AsyncMock(return_value=[])
-                observability = SimpleNamespace(
-                    run_turn=AsyncMock(
-                        return_value=SimpleNamespace(final_output="answer")
-                    ),
-                    close=AsyncMock(),
-                )
-                servers = MagicMock()
-                servers.__aenter__.return_value = []
-                manifest = {
-                    "fingerprint": "fixture-fingerprint",
-                    "temporal": {"status": "unavailable"},
-                }
-                args = SimpleNamespace(
-                    session_id="registration",
-                    verbose=False,
-                    ingest_only=False,
-                    mcp_config=None,
-                )
-                with (
-                    patch.object(cli.Settings, "load", return_value=settings),
-                    patch.object(cli, "KnowledgeStore", return_value=store),
-                    patch.object(cli, "Terminal", return_value=terminal),
-                    patch.object(cli, "Observability", return_value=observability),
-                    patch.object(cli, "connect_mcp_servers", return_value=servers),
-                    patch.object(cli, "SQLiteSession", return_value=session),
-                    patch.object(cli, "AsyncOpenAI"),
-                    patch.object(cli, "ModelCaller"),
-                    patch.object(cli, "Agent") as agent_factory,
-                    patch.object(
-                        cli.ingest_articles,
-                        "on_invoke_tool",
-                        AsyncMock(return_value=manifest),
-                    ),
-                ):
-                    await cli.run(args)
-                expected = ordinary if mode == "off" else ordinary | temporal
-                agent_args = agent_factory.__getitem__.return_value.call_args.kwargs
-                self.assertEqual({tool.name for tool in agent_args["tools"]}, expected)
-                self.assertNotIn("ingest_articles", expected)
-                schemas = observability.run_turn.call_args.kwargs["hooks"].tool_schemas
-                self.assertEqual({schema["name"] for schema in schemas}, expected)
-                self.assertTrue(all(schema["parameters"] for schema in schemas))
-                self.assertFalse(agent_args["model_settings"].parallel_tool_calls)
-                self.assertEqual(
-                    observability.run_turn.call_args.kwargs["max_turns"],
-                    settings.max_turns,
-                )
-                self.assertEqual(
-                    observability.run_turn.call_args.kwargs["hooks"].max_tool_calls,
-                    settings.max_tool_calls,
-                )
-                store.close.assert_awaited_once()
-                observability.close.assert_awaited_once()
+    async def test_only_passage_tools_are_registered_for_articles(self):
+        expected = {"search_articles", "read_article_chunk"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = Settings(
+                "http://unused/v1",
+                "local",
+                "fake",
+                "fake",
+                "http://unused/v1",
+                "local",
+                root / "articles",
+                root / "state",
+                max_turns=6,
+                max_tool_calls=24,
+            )
+            store = SimpleNamespace(close=AsyncMock())
+            terminal = MagicMock()
+            terminal.ask = AsyncMock(side_effect=["Find related reports", "/quit"])
+            session = MagicMock()
+            session.get_items = AsyncMock(return_value=[])
+            observability = SimpleNamespace(
+                run_turn=AsyncMock(return_value=SimpleNamespace(final_output="answer")),
+                close=AsyncMock(),
+            )
+            servers = MagicMock()
+            servers.__aenter__.return_value = []
+            manifest = {
+                "fingerprint": "fixture-fingerprint",
+            }
+            args = SimpleNamespace(
+                session_id="registration",
+                verbose=False,
+                ingest_only=False,
+                mcp_config=None,
+            )
+            with (
+                patch.object(cli.Settings, "load", return_value=settings),
+                patch.object(cli, "KnowledgeStore", return_value=store),
+                patch.object(cli, "Terminal", return_value=terminal),
+                patch.object(cli, "Observability", return_value=observability),
+                patch.object(cli, "connect_mcp_servers", return_value=servers),
+                patch.object(cli, "SQLiteSession", return_value=session),
+                patch.object(cli, "AsyncOpenAI"),
+                patch.object(cli, "ModelCaller"),
+                patch.object(cli, "Agent") as agent_factory,
+                patch.object(
+                    cli.ingest_articles,
+                    "on_invoke_tool",
+                    AsyncMock(return_value=manifest),
+                ),
+            ):
+                await cli.run(args)
+
+            agent_args = agent_factory.__getitem__.return_value.call_args.kwargs
+            self.assertEqual({tool.name for tool in agent_args["tools"]}, expected)
+            self.assertNotIn("ingest_articles", expected)
+            schemas = observability.run_turn.call_args.kwargs["hooks"].tool_schemas
+            self.assertEqual({schema["name"] for schema in schemas}, expected)
+            self.assertTrue(all(schema["parameters"] for schema in schemas))
+            self.assertFalse(agent_args["model_settings"].parallel_tool_calls)
+            self.assertEqual(
+                observability.run_turn.call_args.kwargs["max_turns"],
+                settings.max_turns,
+            )
+            self.assertEqual(
+                observability.run_turn.call_args.kwargs["hooks"].max_tool_calls,
+                settings.max_tool_calls,
+            )
+            store.close.assert_awaited_once()
+            observability.close.assert_awaited_once()
 
 
 class FakeEmbeddings:
@@ -206,7 +194,13 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         read = self.store.read_chunk(result["chunks"][0]["chunk_id"], 1)
         self.assertGreaterEqual(len(read["chunks"]), 2)
         before = self.dense.calls
+        legacy_manifest = first | {
+            "qdrant_fingerprint": first["fingerprint"],
+            "fingerprint": "legacy-publication-fingerprint",
+        }
+        self.store.manifest_path.write_text(json.dumps(legacy_manifest))
         reused = await self.store.ingest()
+        self.assertEqual(reused["fingerprint"], first["fingerprint"])
         self.assertTrue(reused["reused"])
         self.assertEqual(self.dense.calls, before)
         (self.settings.articles / "beta.txt").unlink()
@@ -460,8 +454,7 @@ class CliIntegrationTests(unittest.TestCase):
                     RAG_ARTICLES_DIR=str(articles),
                     RAG_LLM_MODEL="gemma4",
                     RAG_EMBEDDING_MODEL="embeddinggemma",
-                    # Baseline CLI fixtures must not inherit real graph/tracing services.
-                    RAG_TEMPORAL_MODE="off",
+                    # Keep the fixture independent of tracing services.
                     LANGFUSE_ENABLED="false",
                     REASONING_EFFORT="low",
                     TOTAL_CONTEXT_LENGTH="32768",

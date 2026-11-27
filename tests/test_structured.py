@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import tempfile
 import unittest
 import uuid
@@ -11,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from agent_with_tools.structured.catalog import Catalog, connect, scan
+from agent_with_tools.structured.catalog import Catalog, scan
 from agent_with_tools.structured.enrichment import enrich, validate_terms
 from agent_with_tools.structured.parser import Records
 from agent_with_tools.structured.query import Query, execute
@@ -74,16 +75,15 @@ class ParsingTests(unittest.TestCase):
             )
 
 
-@unittest.skipUnless(
-    os.getenv("RAG_RUN_POSTGRES_TESTS") == "1", "requires isolated PostgreSQL"
-)
 class CatalogTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "structured_data"
         shutil.copytree(FIXTURES, self.root)
-        self.catalog = Catalog(self.root, "fixture")
+        self.catalog = Catalog(
+            self.root, "fixture", self.root.parent / "catalog.sqlite3"
+        )
         self.log = Mock()
         self.prepare()
         self.version = self.catalog.search("rain_24h_mm")[0]["version"]
@@ -130,9 +130,7 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(result["citation"]["version"], self.version)
             return result
 
-        self.assertEqual(
-            run()["rows"], [{"c1": "00125", "c4": "68.0", "source_record": 2}]
-        )
+        self.assertEqual(run()["rows"], [{"c1": "00125", "c4": 68, "source_record": 2}])
         grouped = run(
             columns=["c2"],
             filters=[DAY],
@@ -159,13 +157,13 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_authorization(self):
-        outsider = Catalog(self.root, "outsider")
+        outsider = Catalog(self.root, "outsider", self.catalog.path)
         outsider.scanned = list(self.catalog.scanned)
         scope = self.catalog.scope()
-        with connect() as db:
+        self.assertFalse(outsider.search(""))
+        with self.catalog.connect() as db:
             db.execute(
-                "DELETE FROM rag_csv.access WHERE file_id=ANY(%s::uuid[])",
-                (self.catalog.scanned,),
+                "DELETE FROM access WHERE principal=?", (self.catalog.principal,)
             )
         self.assertNotEqual(self.catalog.scope(), scope)
         for catalog in (outsider, self.catalog):
@@ -178,6 +176,37 @@ class CatalogTests(unittest.TestCase):
                 ):
                     with self.assertRaisesRegex(ValueError, "unavailable"):
                         action(version)
+
+    def test_readonly_connection_and_typed_filters(self):
+        with (
+            self.assertRaisesRegex(sqlite3.OperationalError, "readonly"),
+            self.catalog.connect(readonly=True) as db,
+        ):
+            db.execute("DELETE FROM access")
+        for column, value, message in (
+            ("c3", "2026-11-31", "ISO date"),
+            ("c4", "not a number", "finite number"),
+        ):
+            with (
+                self.subTest(column=column),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                execute(
+                    self.catalog,
+                    self.version,
+                    query(filters=[{"column": column, "op": "eq", "value": value}]),
+                )
+        ratio = execute(
+            self.catalog,
+            self.version,
+            query(
+                columns=[],
+                measures=[measure("max", "/", "min")],
+                order_by=None,
+                extreme=False,
+            ),
+        )
+        self.assertEqual(Decimal(ratio["rows"][0]["m1"]), Decimal("1.6"))
 
     def test_enrichment(self):
         response = SimpleNamespace(
@@ -216,8 +245,12 @@ class CatalogTests(unittest.TestCase):
     def test_cli_questions_through_sdk(self):
         from unittest.mock import MagicMock
 
-        import httpx
+        import httpx2 as httpx
+        from langfuse import Langfuse
         from openai import AsyncOpenAI
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
 
         from agent_with_tools import cli
 
@@ -323,15 +356,24 @@ class CatalogTests(unittest.TestCase):
         args = SimpleNamespace(
             session_id="fixture", verbose=False, ingest_only=False, mcp_config=None
         )
+        exporter = InMemorySpanExporter()
+
+        def make_client(**kwargs):
+            return Langfuse(**kwargs, span_exporter=exporter)
+
         with (
             patch.dict(
                 os.environ,
                 {
-                    "LANGFUSE_ENABLED": "true",
+                    "LANGFUSE_PUBLIC_KEY": "pk-fixture-csv",
+                    "LANGFUSE_SECRET_KEY": "sk-fixture-csv",
+                    "LANGFUSE_BASE_URL": "http://unused",
                     "RAG_CSV_DIR": str(self.root),
                     "RAG_CSV_ALIASES": "false",
                 },
+                clear=True,
             ),
+            patch("langfuse.Langfuse", side_effect=make_client),
             patch.object(cli.Settings, "load", return_value=settings),
             patch.object(cli, "Terminal", return_value=terminal),
             patch.object(
@@ -358,7 +400,7 @@ class CatalogTests(unittest.TestCase):
             asyncio.run(cli.run(args))
         self.assertEqual(len(results), 3)
         self.assertEqual(
-            results[0]["rows"], [{"c1": "00125", "c4": "68.0", "source_record": 2}]
+            results[0]["rows"], [{"c1": "00125", "c4": 68, "source_record": 2}]
         )
         self.assertEqual(
             [Decimal(r["m2"]) for r in results[1]["rows"]],
@@ -371,7 +413,10 @@ class CatalogTests(unittest.TestCase):
         logs = list(settings.state.rglob("*.jsonl"))
         self.assertEqual(len(logs), 1)
         self.assertIn(f"uid-{os.getuid()}", logs[0].parts)
-        self.assertNotIn("langfuse_trace", logs[0].read_text())
+        self.assertEqual(logs[0].read_text().count('"event": "langfuse_trace"'), 3)
+        spans = exporter.get_finished_spans()
+        self.assertEqual(sum(span.name == "rag-turn" for span in spans), 3)
+        self.assertTrue(any("query_csv" in span.name for span in spans))
 
     def test_null_arithmetic_multiline_and_byte_budget(self):
         extra = self.root / "limits.csv"

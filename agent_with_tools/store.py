@@ -7,14 +7,15 @@ import logging
 import math
 import uuid
 from contextlib import suppress
-from copy import deepcopy
 
 from fastembed import SparseTextEmbedding
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI, omit
 from qdrant_client import QdrantClient, models
 
 from .config import Settings
+from .documents import atomic_json, digest, workspace_id
 from .lexical import BilingualBM25, lexical_identity
+from .structured.catalog import Catalog
 
 
 def chunk_text(text: str, size: int, overlap: int):
@@ -45,7 +46,6 @@ class KnowledgeStore:
         *,
         dense_client=None,
         sparse_model=None,
-        temporal_factory=None,
     ):
         self.settings, self.logger = settings, logger
         settings.state.mkdir(parents=True, exist_ok=True)
@@ -69,12 +69,7 @@ class KnowledgeStore:
         self._sparse_identity = None
         self.manifest_path = settings.state / "index.json"
         self.manifest = None
-        self.temporal_factory = temporal_factory
-        self.temporal_adapter = None
-        self.temporal_catalog = None
-        self.background_graph = False
-        self.graph_task = None
-        self.graph_build_status = None
+        self.csv: Catalog | None = None
 
     def progress(self, message, **data):
         self.logger.info(
@@ -214,8 +209,6 @@ class KnowledgeStore:
             raise ValueError(
                 "No nonempty UTF-8 .md/.markdown/.txt articles found; chat was not started."
             )
-        from .documents import digest, source_records, workspace_id
-
         workspace = workspace_id(self.settings.state)
         identities = {
             source: {
@@ -224,11 +217,6 @@ class KnowledgeStore:
             }
             for source, text in documents
         }
-        records = None
-        if self.settings.temporal_mode != "off":
-            # Operator input errors are fatal in both enabled modes, before
-            # staging a collection or connecting to any graph/model client.
-            records = source_records(self.settings, documents, workspace)
         config = {
             "format": 3,
             "workspace": workspace,
@@ -272,9 +260,7 @@ class KnowledgeStore:
                     for key in ("collection", "chunks", "articles", "config")
                 }
                 manifest["fingerprint"] = fingerprint
-                manifest = await self.publish_snapshot(
-                    manifest, previous, records, workspace
-                )
+                self.publish_snapshot(manifest, previous)
                 self.progress(
                     f"[ingestion] Completed: unchanged; reused {previous['chunks']} chunks from {len(documents)} articles."
                 )
@@ -377,9 +363,7 @@ class KnowledgeStore:
                 "articles": len(documents),
                 "config": config,
             }
-            manifest = await self.publish_snapshot(
-                manifest, previous, records, workspace
-            )
+            self.publish_snapshot(manifest, previous)
             published = True
             retained_path = self.settings.state / "previous-index.json"
             retained = (
@@ -388,8 +372,6 @@ class KnowledgeStore:
             if (
                 previous
                 and previous["collection"] != retained.get("collection")
-                and self.settings.temporal_mode == "off"
-                and not previous.get("temporal")
                 and self.qdrant.collection_exists(previous["collection"])
             ):
                 # This is our previous derived snapshot, not an external collection.
@@ -424,130 +406,10 @@ class KnowledgeStore:
                     ) != collection and self.qdrant.collection_exists(collection):
                         self.qdrant.delete_collection(collection)
 
-    def collection_chunks(self, collection):
-        chunks, offset = [], None
-        while True:
-            records, offset = self.qdrant.scroll(
-                collection, offset=offset, limit=256, with_payload=True
-            )
-            chunks.extend(self.result(point) for point in records)
-            if offset is None:
-                break
-        return sorted(chunks, key=lambda c: (c["source"], c["chunk_index"]))
-
-    async def publish_snapshot(
-        self, manifest, previous, records, workspace, *, defer_graph=None
-    ):
-        from .documents import atomic_json, canonical, digest
-
-        adapter = catalog = None
-        qdrant_fingerprint = manifest["fingerprint"]
-        try:
-            if self.settings.temporal_mode != "off":
-                from .temporal_ingestion import prepare_generation
-
-                temporal, catalog, adapter, reused = await prepare_generation(
-                    self,
-                    manifest,
-                    previous,
-                    records,
-                    workspace,
-                    defer=self.background_graph if defer_graph is None else defer_graph,
-                )
-                manifest = manifest | {
-                    "format": 3,
-                    "qdrant_fingerprint": qdrant_fingerprint,
-                    "temporal": temporal,
-                    "fingerprint": digest(
-                        canonical(
-                            [
-                                qdrant_fingerprint,
-                                temporal.get("graph_fingerprint") or "unavailable",
-                                self.settings.temporal_mode,
-                                temporal["status"],
-                                1,
-                            ]
-                        )
-                    ),
-                }
-                self.logger.info(
-                    "Temporal generation prepared.",
-                    extra={
-                        "event": "temporal_reused" if reused else "temporal_build",
-                        "data": {
-                            "status": temporal["status"],
-                            "episodes": temporal["episodes"],
-                        },
-                    },
-                )
-            # Keep a coherent prior pair. Repeated optional outages must not
-            # overwrite it with another Qdrant-only generation.
-            if (
-                previous
-                and previous != manifest
-                and (
-                    previous.get("temporal", {}).get("status") == "ready"
-                    or (
-                        not previous.get("temporal")
-                        and self.settings.temporal_mode != "off"
-                    )
-                )
-            ):
-                atomic_json(self.settings.state / "previous-index.json", previous)
-            if previous != manifest:
-                atomic_json(self.manifest_path, manifest)
-            old_adapter = self.temporal_adapter
-            self.manifest, self.temporal_catalog, self.temporal_adapter = (
-                manifest,
-                catalog,
-                adapter,
-            )
-            adapter = None
-            if old_adapter:
-                try:
-                    await old_adapter.close()
-                except Exception:  # noqa: BLE001 -- Cleanup cannot undo an already published generation.
-                    self.logger.warning(
-                        "Prior graph client cleanup deferred.",
-                        extra={"event": "temporal_cleanup_error"},
-                    )
-            if catalog and catalog.get("status") == "pending":
-                self.graph_build_status = "pending"
-                # The same store remains the sole embedded-Qdrant owner. Restart
-                # resumes persisted request checkpoints; no subprocess opens it.
-                base = dict(manifest, fingerprint=qdrant_fingerprint)
-                self.graph_task = asyncio.create_task(
-                    self._enrich_graph(base, manifest, deepcopy(records), workspace)
-                )
-            return manifest
-        except BaseException:
-            if adapter:
-                await adapter.close()
-            raise
-
-    async def _enrich_graph(self, manifest, previous, records, workspace):
-        self.graph_build_status = "building"
-        try:
-            await self.publish_snapshot(
-                manifest, previous, records, workspace, defer_graph=False
-            )
-            self.graph_build_status = "ready" if self.temporal_adapter else "failed"
-        except asyncio.CancelledError:
-            self.graph_build_status = "pending"
-            raise
-        except Exception as error:  # noqa: BLE001 -- Graph enrichment cannot take down ordinary retrieval.
-            self.graph_build_status = "failed"
-            self.logger.warning(
-                "Graph enrichment failed; ordinary retrieval remains available. Completed graph jobs will be reused on restart.",
-                extra={
-                    "event": "temporal_background_failed",
-                    "data": {"error_type": type(error).__name__},
-                },
-            )
-
-    async def wait_for_graph(self):
-        if self.graph_task:
-            await self.graph_task
+    def publish_snapshot(self, manifest, previous):
+        if previous != manifest:
+            atomic_json(self.manifest_path, manifest)
+        self.manifest = manifest
 
     def active_manifest(self):
         """Return the published state or fail before any retrieval operation."""
@@ -570,7 +432,6 @@ class KnowledgeStore:
         *,
         chunk_ids=None,
         document_ids=None,
-        bm25_only=False,
     ):
         if not query.strip() or len(query) > 4000 or not 1 <= limit <= 8:
             raise ValueError(
@@ -603,7 +464,7 @@ class KnowledgeStore:
                         "document_ids must contain exact document UUIDs returned by active search/read tools. "
                         "Do not use placeholders or filenames. For unrestricted corpus search, "
                         "set document_ids to JSON null; [] selects no documents. "
-                        "For scoped or historical searches, discover admissible document IDs first."
+                        "Use document IDs returned by passage retrieval."
                     ) from None
             if not document_ids:
                 return {
@@ -611,7 +472,7 @@ class KnowledgeStore:
                     "query": query,
                     "chunks": [],
                     "retrieval": "document filter",
-                    "message": "document_ids=[] explicitly selects no documents. Use JSON null only for an unrestricted corpus search; for scoped/historical search, obtain admissible IDs from document discovery first.",
+                    "message": "document_ids=[] explicitly selects no documents. Use JSON null only for an unrestricted corpus search; use document IDs returned by passage retrieval to scope the search.",
                 }
             conditions.append(
                 models.FieldCondition(
@@ -620,11 +481,7 @@ class KnowledgeStore:
             )
         scope_filter = models.Filter(must=conditions) if conditions else None
         try:
-            if bm25_only:
-                dense = None
-                warning = "Local BM25 search leads only; temporal availability must be checked separately."
-            else:
-                dense = (await self.embeddings([query], query=True))[0]
+            dense = (await self.embeddings([query], query=True))[0]
         except APIConnectionError as error:
             dense = None
             warning = (
@@ -688,26 +545,6 @@ class KnowledgeStore:
         }
         if warning:
             result["warning"] = warning
-        if self.temporal_catalog is not None and self.settings.graph_event_enrichment:
-            for chunk in result["chunks"]:
-                chunk["events"] = list(
-                    dict.fromkeys(
-                        m["event_id"]
-                        for m in self.temporal_catalog["mentions"]
-                        if chunk["chunk_id"]
-                        in m.get("support_chunk_ids", [m["chunk_id"]])
-                    )
-                )[:20]
-                chunk["event_candidates"] = [
-                    {
-                        "event_id": m["event_id"],
-                        "certainty": "accepted",
-                        "description": m["description"][:200],
-                    }
-                    for m in self.temporal_catalog["mentions"]
-                    if chunk["chunk_id"] in m.get("support_chunk_ids", [m["chunk_id"]])
-                ][:2]
-            result["temporal_available"] = self.temporal_adapter is not None
         return result
 
     def read_chunk(self, chunk_id: str, neighbors: int = 1):
@@ -754,14 +591,6 @@ class KnowledgeStore:
 
     async def close(self):
         try:
-            if self.graph_task and not self.graph_task.done():
-                self.graph_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await self.graph_task
-            if self.temporal_adapter:
-                await self.temporal_adapter.close()
+            self.qdrant.close()
         finally:
-            try:
-                self.qdrant.close()
-            finally:
-                await self.dense.close()
+            await self.dense.close()

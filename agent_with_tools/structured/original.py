@@ -8,7 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from ..config import ROOT
-from .catalog import Catalog
+from .catalog import Catalog, catalog_path
 
 
 def main():
@@ -16,7 +16,11 @@ def main():
     parser.add_argument("version")
     args = parser.parse_args()
     load_dotenv(ROOT / ".env", override=False)
-    data = Catalog(Path.cwd(), f"uid-{os.getuid()}").original(args.version)
+    state = Path(os.getenv("RAG_STATE_DIR", str(ROOT / ".rag")))
+    principal = f"uid-{os.getuid()}"
+    data = Catalog(Path.cwd(), principal, catalog_path(state, principal)).original(
+        args.version
+    )
     sys.stdout.buffer.write(data)
 
 

@@ -28,18 +28,13 @@ from .model import ModelCaller
 from .observability import Observability
 from .prompts import INSTRUCTIONS
 from .store import KnowledgeStore
-from .structured.catalog import Catalog, scan
+from .structured.catalog import Catalog, catalog_path, scan
 from .terminal import HELP, Terminal
 from .tools import (
-    get_document_relationships,
-    get_event_timeline,
     ingest_articles,
     log_tool_call,
     read_article_chunk,
-    read_document,
     search_articles,
-    search_document_graph,
-    search_temporal_documents,
 )
 
 
@@ -157,27 +152,15 @@ class Diagnostics(RunHooks[KnowledgeStore]):
                 "query_csv": "Querying CSV records…",
                 "search_articles": "Searching internal articles…",
                 "read_article_chunk": "Reading an article passage and surrounding context…",
-                "search_document_graph": "Finding documents and graph metadata…",
-                "get_document_relationships": "Finding related documents…",
-                "read_document": "Reading original document text…",
-                "search_temporal_documents": "Finding related reports and developments…",
-                "get_event_timeline": "Reading the event timeline and source evidence…",
                 "web_search_exa": "Searching the web with Exa…",
                 "web_fetch_exa": "Fetching web page content with Exa…",
             }.get(name, "Running an external tool…")
         )
         # Local tools log inside their implementations; external MCP tools use this hook.
-        if tool is not None and not any(
-            tool is local_tool
-            for local_tool in (
-                search_articles,
-                read_article_chunk,
-                search_document_graph,
-                get_document_relationships,
-                read_document,
-                search_temporal_documents,
-                get_event_timeline,
-            )
+        if (
+            tool is not None
+            and tool is not search_articles
+            and tool is not read_article_chunk
         ):
             arguments = getattr(context, "tool_arguments", None)
             if isinstance(arguments, (str, bytes, bytearray)):
@@ -199,7 +182,6 @@ class Diagnostics(RunHooks[KnowledgeStore]):
             data = tool_payload(result)
         except (ValueError, TypeError):
             data = {"error_or_unparsed_result": str(result)}
-        # Document discovery can return chunk references without passage text.
         # Only complete evidence chunks belong in the per-turn passage display.
         chunk_fields = {"chunk_id", "source", "line_start", "line_end", "text"}
         returned = [
@@ -207,21 +189,13 @@ class Diagnostics(RunHooks[KnowledgeStore]):
             for chunk in data.get("chunks", [])
             if isinstance(chunk, dict) and chunk_fields <= chunk.keys()
         ]
-        metadata = any(
-            key in data for key in ("documents", "relationships", "document")
-        )
-        if "chunks" not in data or metadata or len(returned) != len(data["chunks"]):
+        if "chunks" not in data or len(returned) != len(data["chunks"]):
             displayed = {key: value for key, value in data.items() if key != "chunks"}
-            counts = {
-                key: len(data[key])
-                for key in ("documents", "relationships")
-                if isinstance(data.get(key), list)
-            }
             self.logger.info(
                 f"[tool result] {tool.name}: {json.dumps(displayed, ensure_ascii=False)}",
                 extra={
                     "event": "tool_result",
-                    "data": {"tool": tool.name, **counts},
+                    "data": {"tool": tool.name},
                     "console": True,
                 },
             )
@@ -325,8 +299,9 @@ async def run(args):
     ).resolve()
     paths = scan(csv_root)
     principal = f"uid-{os.getuid()}"
-    csv_catalog = Catalog(csv_root, principal) if paths else None
-    local_state = settings.state / "structured" / principal if paths else settings.state
+    csv_path = catalog_path(settings.state, principal)
+    csv_catalog = Catalog(csv_root, principal, csv_path) if paths else None
+    local_state = csv_path.parent if paths else settings.state
     if paths:
         local_state.mkdir(mode=0o700, parents=True, exist_ok=True)
     logger, log_path = configure_logging(
@@ -334,33 +309,26 @@ async def run(args):
         args.session_id,
         (
             settings.api_key,
+            settings.private_model_name,
             settings.embedding_key,
-            settings.falkordb_username,
-            settings.falkordb_password,
-            os.getenv("PGPASSWORD"),
-            os.getenv("RAG_CSV_DSN"),
             os.getenv("LANGFUSE_PUBLIC_KEY"),
             os.getenv("LANGFUSE_SECRET_KEY"),
         ),
         verbose=args.verbose,
     )
+    model_label = "OpenRouter" if settings.private_model_name else settings.model
     logger.info(
-        f"Local Agentic RAG | LLM: {settings.model} with reasoning: {settings.reasoning_effort} | embeddings: {settings.embedding_model}\n"
+        f"Local Agentic RAG | LLM: {model_label} with reasoning: {settings.reasoning_effort} | embeddings: {settings.embedding_model}\n"
         f"Articles: {settings.articles}\nConversation log: {log_path}",
         extra={"event": "startup", "console": True},
     )
     terminal = Terminal(log_path.with_suffix(".history"))
     terminal.activity_visible = not getattr(args, "hide_activity", False)
-    terminal.welcome(settings.model, log_path)
+    terminal.welcome(model_label, log_path)
     observability = None
     try:
-        observability = (
-            Observability(logger, settings, private=True)
-            if paths
-            else Observability(logger, settings)
-        )
+        observability = Observability(logger, settings)
         store = KnowledgeStore(settings, logger)
-        store.background_graph = not args.ingest_only
         try:
             # Invoke the decorated administration tool ourselves, before the agent
             # exists. The model only receives search/read tools during conversation.
@@ -390,16 +358,6 @@ async def run(args):
                 return
             async with connect_mcp_servers(args.mcp_config, logger) as mcp_servers:
                 tools = [search_articles, read_article_chunk, *csv_tools]
-                if settings.temporal_mode != "off":
-                    tools.extend(
-                        [
-                            search_document_graph,
-                            get_document_relationships,
-                            read_document,
-                            search_temporal_documents,
-                            get_event_timeline,
-                        ]
-                    )
                 tool_schemas = [
                     {
                         "name": tool.name,

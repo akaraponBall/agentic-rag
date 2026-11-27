@@ -3,17 +3,14 @@
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock
 
 from agents.tool_context import ToolContext
 
 from agent_with_tools.cli import Diagnostics
 from agent_with_tools.tools import (
-    get_document_relationships,
     read_article_chunk,
-    read_document,
     search_articles,
-    search_document_graph,
 )
 
 
@@ -92,93 +89,6 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
                     store.logger.info.call_args.kwargs["extra"]["data"]["arguments"],
                     arguments,
                 )
-
-    async def test_document_tools_delegate_paging_and_log_once(self):
-        cases = (
-            (
-                search_document_graph,
-                "search",
-                {"query": "น้ำท่วม", "limit": 2, "offset": 4, "known_by": "2026-09-03"},
-                {"documents": [{"document_id": "doc-one"}], "next_offset": 6},
-            ),
-            (
-                get_document_relationships,
-                "relationships",
-                {
-                    "document_id": "doc-one",
-                    "limit": 3,
-                    "offset": 6,
-                    "known_by": "2026-09-03",
-                },
-                {"relationships": [{"document_id": "doc-two"}], "next_offset": 9},
-            ),
-            (
-                read_document,
-                "read",
-                {"document_id": "doc-one", "offset": 100, "max_chars": 200},
-                {
-                    "document": {"document_id": "doc-one"},
-                    "text": "หลักฐาน",
-                    "next_offset": 300,
-                },
-            ),
-        )
-        for tool, method, arguments, payload in cases:
-            with self.subTest(tool=tool.name):
-                store = SimpleNamespace(logger=Mock())
-                retrieval = SimpleNamespace(**{method: AsyncMock(return_value=payload)})
-                context = self.context(store, tool, arguments)
-                diagnostics = Diagnostics(store.logger, None, [])
-                with patch(
-                    "agent_with_tools.document_retrieval.DocumentRetrieval",
-                    return_value=retrieval,
-                ) as factory:
-                    await diagnostics.on_tool_start(context, None, tool)
-                    result = await tool.on_invoke_tool(context, json.dumps(arguments))
-                    await diagnostics.on_tool_end(context, None, tool, result)
-                factory.assert_called_once_with(store)
-                getattr(retrieval, method).assert_awaited_once_with(**arguments)
-                self.assertEqual(json.loads(result), payload)
-                selected = [
-                    call
-                    for call in store.logger.info.call_args_list
-                    if call.kwargs["extra"]["event"] == "tool_selected"
-                ]
-                self.assertEqual(len(selected), 1)
-                self.assertEqual(
-                    selected[0].kwargs["extra"]["data"],
-                    {
-                        "name": tool.name,
-                        "arguments": arguments,
-                    },
-                )
-
-    async def test_document_tool_failure_uses_existing_error_contract(self):
-        store = SimpleNamespace(logger=Mock())
-        retrieval = SimpleNamespace(
-            read=AsyncMock(side_effect=ValueError("Stale document ID"))
-        )
-        arguments = {"document_id": "stale-id"}
-        context = self.context(store, read_document, arguments)
-        with patch(
-            "agent_with_tools.document_retrieval.DocumentRetrieval",
-            return_value=retrieval,
-        ):
-            result = json.loads(
-                await read_document.on_invoke_tool(context, json.dumps(arguments))
-            )
-        self.assertEqual(
-            result,
-            {
-                "status": "error",
-                "message": "Stale document ID",
-                "chunks": [],
-            },
-        )
-        retrieval.read.assert_awaited_once_with(
-            document_id="stale-id", offset=0, max_chars=12000
-        )
-        store.logger.error.assert_called_once()
 
     async def test_full_hook_lifecycle_does_not_duplicate_tool_event(self):
         logger = Mock()
