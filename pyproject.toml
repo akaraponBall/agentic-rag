@@ -24,3 +24,4 @@ dependencies = [
 
 [project.optional-dependencies]
 temporal = ["graphiti-core[falkordb]==0.31.2"]
+structured = ["psycopg[binary]>=3.2,<4"]

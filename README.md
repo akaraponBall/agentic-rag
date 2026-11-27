@@ -631,3 +631,15 @@ the previous analyzer, set `RAG_BM25_MODE=legacy`. The local `.env` is not modif
 PyThaiNLP data defaults to the model cache (or respects `PYTHAINLP_DATA` if set).
 
 The [temporal relationship evaluation v1](docs/evaluation/temporal-relationships-v1/report.md) adds 12 temporal cases to 20 original relationship questions and records a paired comparison on the expanded 40-document corpus. This exploratory run did not demonstrate a useful graph advantage; see the report for audited scores, token use, failures and graph-use attribution.
+
+## Query CSV files
+
+Place CSVs in `structured_data/` beside the article directory. Startup scans nested directories and imports changed files before chat. An empty or missing directory keeps article-only startup independent of PostgreSQL. For the local pilot, set `PGPASSWORD` in your shell to a private database password, then run
+
+```bash
+uv sync --locked --extra structured
+docker compose -f compose.structured.yaml up -d
+uv run --extra structured python -m agent_with_tools
+```
+
+To try the proposal's example without adding files to your corpus, set `RAG_CSV_DIR=evaluations/structured/fixtures`. Ask “Which Bangkok station recorded the highest 24-hour rainfall on 1 November 2026?” The expected citation points to data record 2 in the imported version of `export_11.csv`. Use `--ingest-only` to publish the tables and exit. Configuration, permissions, and recovery are in the [structured CSV reference](docs/technical_reference.md#structured-csv-pilot).

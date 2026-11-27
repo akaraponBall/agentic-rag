@@ -5,6 +5,7 @@ import json
 import math
 import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -27,6 +28,7 @@ from .model import ModelCaller
 from .observability import Observability
 from .prompts import INSTRUCTIONS
 from .store import KnowledgeStore
+from .structured.catalog import Catalog, scan
 from .terminal import HELP, Terminal
 from .tools import (
     get_document_relationships,
@@ -150,6 +152,9 @@ class Diagnostics(RunHooks[KnowledgeStore]):
         name = getattr(tool, "name", "")
         self.activity(
             {
+                "search_csv": "Finding CSV datasets…",
+                "inspect_csv": "Inspecting CSV columns…",
+                "query_csv": "Querying CSV records…",
                 "search_articles": "Searching internal articles…",
                 "read_article_chunk": "Reading an article passage and surrounding context…",
                 "search_document_graph": "Finding documents and graph metadata…",
@@ -184,7 +189,12 @@ class Diagnostics(RunHooks[KnowledgeStore]):
 
     async def on_tool_end(self, context, agent, tool, result):
         self.activity("Tool returned; reviewing its result…")
-        data: dict[str, Any]
+        if tool.name in {"search_csv", "query_csv", "inspect_csv"}:
+            self.logger.info(
+                "CSV tool returned.",
+                extra={"event": "tool_result", "data": {"tool": tool.name}},
+            )
+            return
         try:
             data = tool_payload(result)
         except (ValueError, TypeError):
@@ -287,16 +297,48 @@ async def terminal_input():
         loop.remove_reader(sys.stdin.fileno())
 
 
+@asynccontextmanager
+async def csv_worker(catalog, client, settings, logger):
+    task = None
+    if catalog and catalog.aliases:
+        from .structured.enrichment import enrich
+
+        task = asyncio.create_task(enrich(catalog, client, settings.model, logger))
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as error:  # noqa: BLE001 - background enrichment is optional
+                logger.warning("CSV enrichment stopped (%s).", type(error).__name__)
+
+
 async def run(args):
     settings = Settings.load()
+
+    csv_root = Path(
+        os.getenv("RAG_CSV_DIR", settings.articles.parent / "structured_data")
+    ).resolve()
+    paths = scan(csv_root)
+    principal = f"uid-{os.getuid()}"
+    csv_catalog = Catalog(csv_root, principal) if paths else None
+    local_state = settings.state / "structured" / principal if paths else settings.state
+    if paths:
+        local_state.mkdir(mode=0o700, parents=True, exist_ok=True)
     logger, log_path = configure_logging(
-        settings.state,
+        local_state,
         args.session_id,
         (
             settings.api_key,
             settings.embedding_key,
             settings.falkordb_username,
             settings.falkordb_password,
+            os.getenv("PGPASSWORD"),
+            os.getenv("RAG_CSV_DSN"),
             os.getenv("LANGFUSE_PUBLIC_KEY"),
             os.getenv("LANGFUSE_SECRET_KEY"),
         ),
@@ -312,7 +354,11 @@ async def run(args):
     terminal.welcome(settings.model, log_path)
     observability = None
     try:
-        observability = Observability(logger, settings)
+        observability = (
+            Observability(logger, settings, private=True)
+            if paths
+            else Observability(logger, settings)
+        )
         store = KnowledgeStore(settings, logger)
         store.background_graph = not args.ingest_only
         try:
@@ -328,10 +374,22 @@ async def run(args):
                     ),
                     "{}",
                 )
+            csv_tools = []
+            instructions = INSTRUCTIONS
+            if csv_catalog:
+                from .structured.tools import INSTRUCTIONS as CSV_INSTRUCTIONS
+                from .structured.tools import TOOLS
+
+                with terminal.busy("Preparing CSV datasets…"):
+                    await asyncio.to_thread(csv_catalog.prepare, paths, logger)
+                store.csv = csv_catalog
+                if await asyncio.to_thread(csv_catalog.search, ""):
+                    csv_tools = TOOLS
+                    instructions += CSV_INSTRUCTIONS
             if args.ingest_only:
                 return
             async with connect_mcp_servers(args.mcp_config, logger) as mcp_servers:
-                tools = [search_articles, read_article_chunk]
+                tools = [search_articles, read_article_chunk, *csv_tools]
                 if settings.temporal_mode != "off":
                     tools.extend(
                         [
@@ -360,7 +418,7 @@ async def run(args):
                 )
                 session_key = f"{args.session_id}:{session_fingerprint[:16]}"
                 session = SQLiteSession(
-                    session_key, db_path=settings.state / "conversations.sqlite3"
+                    session_key, db_path=local_state / "conversations.sqlite3"
                 )
                 logger.info(
                     f"[memory] SQLiteSession {session_key} | /reset clears this conversation; Ctrl+C exits.",
@@ -371,15 +429,18 @@ async def run(args):
                     },
                 )
                 try:
-                    async with AsyncOpenAI(
-                        base_url=settings.endpoint,
-                        api_key=settings.api_key,
-                        timeout=60,
-                        max_retries=1,
-                    ) as client:
+                    async with (
+                        AsyncOpenAI(
+                            base_url=settings.endpoint,
+                            api_key=settings.api_key,
+                            timeout=60,
+                            max_retries=1,
+                        ) as client,
+                        csv_worker(csv_catalog, client, settings, logger),
+                    ):
                         agent = Agent[KnowledgeStore](
                             name="local assistant",
-                            instructions=INSTRUCTIONS,
+                            instructions=instructions,
                             model=ModelCaller(
                                 model=settings.model,
                                 openai_client=client,
@@ -419,6 +480,17 @@ async def run(args):
                                     "Unknown command. Use /help for available commands."
                                 )
                                 continue
+                            if csv_catalog:
+                                # Recompute access before loading any prior CSV results.
+                                scope = await asyncio.to_thread(csv_catalog.scope)
+                                scoped_key = f"{args.session_id}:{session_fingerprint[:16]}:{scope}"
+                                if session_key != scoped_key:
+                                    session.close()
+                                    session_key = scoped_key
+                                    session = SQLiteSession(
+                                        session_key,
+                                        db_path=local_state / "conversations.sqlite3",
+                                    )
                             if question == "/reset":
                                 await session.clear_session()
                                 logger.info(

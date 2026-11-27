@@ -27,7 +27,7 @@ def redact_value(value, secrets):
 
 
 class Observability:
-    def __init__(self, logger, settings):
+    def __init__(self, logger, settings, *, private=False):
         self.logger = logger
         self.client = None
         self.instrumentor = None
@@ -35,6 +35,9 @@ class Observability:
         # Remove the default OpenAI exporter even when tracing is disabled.
         set_tracing_disabled(True)
         set_trace_processors([])
+        if private:
+            logger.info("Cloud tracing disabled for CSV sessions.", extra={"event": "observability"})
+            return
         flag = os.getenv("LANGFUSE_ENABLED", "auto").strip().lower()
         if flag not in {"auto", "true", "false"}:
             raise ValueError("LANGFUSE_ENABLED must be auto, true, or false.")

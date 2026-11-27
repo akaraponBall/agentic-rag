@@ -98,7 +98,7 @@ class ConsoleHandler(logging.Handler):
         event = getattr(record, "event", "log")
         conversation = event in {"user_question", "answer", "turn_duration"}
         notice = (
-            event in {"session_reset", "turn_error"}
+            event in {"session_reset", "turn_error", "csv_startup"}
             or record.levelno >= logging.WARNING
         )
         if (
