@@ -1,0 +1,19 @@
+loan_date,branch_name,material_type,loans
+2026-09-05,Central Library,Book,64
+2026-09-05,Central Library,Magazine,18
+2026-09-05,Northside Library,Book,41
+2026-09-05,Northside Library,Magazine,12
+2026-09-05,Westside Library,Book,35
+2026-09-05,Westside Library,Magazine,9
+2026-09-12,Central Library,Book,72
+2026-09-12,Central Library,Magazine,16
+2026-09-12,Northside Library,Book,46
+2026-09-12,Northside Library,Magazine,14
+2026-09-12,Westside Library,Book,38
+2026-09-12,Westside Library,Magazine,11
+2026-10-03,Central Library,Book,58
+2026-10-03,Central Library,Magazine,20
+2026-10-03,Northside Library,Book,52
+2026-10-03,Northside Library,Magazine,13
+2026-10-03,Westside Library,Book,44
+2026-10-03,Westside Library,Magazine,10

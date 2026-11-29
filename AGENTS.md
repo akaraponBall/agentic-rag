@@ -19,6 +19,7 @@ Read [README.md](README.md) for setup and
 - `terminal.py` / `logging_config.py`: console UI and concise JSONL summaries.
 - `observability.py` / `mcp_connections.py`: Langfuse tracing and external tools.
 - These modules live under `agent_with_tools/`; `notebooks/` contains earlier experiments.
+- [`design_notes/`](design_notes/): In-depth design notes for teammates. Use a subdirectory per module or component to keep implementation walkthroughs, design rationale, diagrams, and production proposals together.
 
 ## Working conventions
 

@@ -1,0 +1,412 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="790" viewBox="0 0 1200 790"
+     aria-labelledby="diagram-title diagram-description">
+  <title id="diagram-title">From CSV to cited answer</title>
+  <desc id="diagram-description">An interactive walkthrough of CSV ingestion and retrieval in Agentic RAG. Choose a flow and a step, or use Back and Next.</desc>
+  <style>
+    svg {
+      --accent: #176354;
+      --tint: #e0f1e8;
+      --rule: #cdd8ce;
+      background: #f3f3eb;
+      display: block;
+      width: 100%;
+      max-width: 1200px;
+      height: auto;
+      margin-inline: auto;
+      font-family: system-ui, "Noto Sans Thai", sans-serif;
+    }
+    svg.retrieval { --accent: #5c4688; --tint: #ede7f8; }
+    text { fill: #142b28; }
+    .paper { fill: #f3f3eb; }
+    .heading { font-size: 54px; font-weight: 720; letter-spacing: -2px; }
+    .muted { fill: #465e56; font-size: 18px; }
+    .caption { fill: #465e56; font-size: 14px; font-weight: 650; letter-spacing: 1.2px; }
+    .mono { font-family: ui-monospace, "DejaVu Sans Mono", "Noto Sans Thai", monospace; }
+    .panel { fill: #fffef8; stroke: var(--rule); }
+    .control { cursor: pointer; outline: none; }
+    .control text { pointer-events: none; }
+    .control rect { fill: #fffef8; stroke: var(--rule); }
+    .control:hover rect { stroke: var(--accent); }
+    .control[aria-disabled="true"] { cursor: default; }
+    .control[aria-disabled="true"] rect { fill: #f3f3eb; stroke: var(--rule); }
+    .control[aria-disabled="true"] text { fill: #54635b; }
+    .control text { font-size: 16px; font-weight: 650; }
+    .mode[aria-pressed="true"] rect, #next:not([aria-disabled="true"]) rect {
+      fill: var(--accent); stroke: var(--accent);
+    }
+    .mode[aria-pressed="true"] text, #next:not([aria-disabled="true"]) text { fill: white; }
+    .step { text-anchor: start; }
+    .step circle { fill: #edf0e8; pointer-events: none; }
+    .step .stage-number { fill: #314740; font-size: 14px; text-anchor: middle; }
+    .step[aria-current="step"] rect { fill: var(--tint); stroke: var(--accent); }
+    .step[aria-current="step"] circle { fill: var(--accent); }
+    .step[aria-current="step"] .stage-number { fill: white; }
+    .control:focus-visible rect, #next:focus-visible rect {
+      stroke: #2b5eb6; stroke-width: 3;
+    }
+    .accent { fill: var(--accent); }
+    .detail-title { font-size: 37px; font-weight: 720; letter-spacing: -.9px; }
+    .detail-body { font-size: 19px; }
+    .sample { fill: #152b2a; }
+    .sample-label { fill: #b5dbce; font-size: 13px; font-weight: 650; letter-spacing: .9px; }
+    .retrieval .sample { fill: #251e35; }
+    .retrieval .sample-label { fill: #e2cdf7; }
+    .sample-text { fill: #f4f6ec; font-size: 16px; }
+    .rule { stroke: var(--rule); }
+  </style>
+
+  <rect width="1200" height="790" class="paper"/>
+  <path d="M48 44h28" stroke="var(--accent)" stroke-width="3" aria-hidden="true"/>
+  <text x="88" y="49" class="caption accent">AGENTIC RAG / STRUCTURED DATA</text>
+  <text x="48" y="111" class="heading">From CSV to cited answer</text>
+  <text x="50" y="147" class="muted">Follow a Thai rainfall sample through the local SQLite catalog.</text>
+
+  <g class="control mode" id="ingestion" role="button" tabindex="0" aria-pressed="true">
+    <rect x="48" y="173" width="140" height="44" rx="8"/>
+    <text x="118" y="200" text-anchor="middle">Ingestion</text>
+  </g>
+  <g class="control mode" id="retrieval" role="button" tabindex="0" aria-pressed="false">
+    <rect x="198" y="173" width="140" height="44" rx="8"/>
+    <text x="268" y="200" text-anchor="middle">Retrieval</text>
+  </g>
+  <text x="1152" y="200" class="muted" text-anchor="end">ตัวอย่างปริมาณฝนรายวัน.csv</text>
+
+  <rect x="48" y="240" width="266" height="506" rx="16" class="panel"/>
+  <text x="70" y="277" class="caption">CHOOSE A STEP</text>
+  <path class="rule" fill="none" stroke-width="2" d="M94 327v304" aria-hidden="true"/>
+  <g id="steps" role="group" aria-label="Workflow steps">
+    <g class="control step" role="button" tabindex="0" aria-current="step" transform="translate(68 302)">
+      <rect width="226" height="54" rx="9"/>
+      <circle cx="26" cy="27" r="13"/>
+      <text x="26" y="32" class="stage-number">1</text>
+      <text x="50" y="32" class="stage-label">Find the CSV</text>
+    </g>
+    <g class="control step" role="button" tabindex="0" transform="translate(68 372)">
+      <rect width="226" height="54" rx="9"/>
+      <circle cx="26" cy="27" r="13"/>
+      <text x="26" y="32" class="stage-number">2</text>
+      <text x="50" y="32" class="stage-label">Identify the version</text>
+    </g>
+    <g class="control step" role="button" tabindex="0" transform="translate(68 442)">
+      <rect width="226" height="54" rx="9"/>
+      <circle cx="26" cy="27" r="13"/>
+      <text x="26" y="32" class="stage-number">3</text>
+      <text x="50" y="32" class="stage-label">Map the columns</text>
+    </g>
+    <g class="control step" role="button" tabindex="0" transform="translate(68 512)">
+      <rect width="226" height="54" rx="9"/>
+      <circle cx="26" cy="27" r="13"/>
+      <text x="26" y="32" class="stage-number">4</text>
+      <text x="50" y="32" class="stage-label">Store the snapshot</text>
+    </g>
+    <g class="control step" role="button" tabindex="0" transform="translate(68 582)">
+      <rect width="226" height="54" rx="9"/>
+      <circle cx="26" cy="27" r="13"/>
+      <text x="26" y="32" class="stage-number">5</text>
+      <text x="50" y="32" class="stage-label">Publish the version</text>
+    </g>
+  </g>
+  <text x="70" y="709" class="muted" id="progress" aria-live="polite">Step 1 of 5</text>
+
+  <rect x="338" y="240" width="814" height="506" rx="16" class="panel"/>
+  <g id="detail" role="group" aria-label="Step details" aria-live="polite" aria-atomic="true">
+    <text x="368" y="281" id="actor" class="caption accent">CLI STARTUP</text>
+    <text x="366" y="328" id="step-title" class="detail-title">Find the source CSV</text>
+    <text x="368" y="368" class="detail-body"><tspan id="body-1" x="368">The CLI scans the configured CSV directory and reads each file’s bytes.</tspan><tspan id="body-2" x="368" dy="28">This example contains 18 rainfall readings across three provinces.</tspan></text>
+
+    <rect x="368" y="424" width="754" height="137" rx="11" class="sample"/>
+    <text x="389" y="451" id="sample-label" class="sample-label">CSV · FIRST MATCHING SONGKHLA RECORD</text>
+    <text x="389" y="480" class="sample-text mono" xml:space="preserve"><tspan id="sample-1" x="389">วันที่วัด,จังหวัด,ชื่อสถานี,ปริมาณฝนมิลลิเมตร</tspan><tspan id="sample-2" x="389" dy="25">2026-09-01,สงขลา,สถานีหาดใหญ่,12.4</tspan><tspan id="sample-3" x="389" dy="25">Data record: 3</tspan></text>
+
+    <text x="368" y="596" id="reason-label" class="caption accent">FILE IDENTITY</text>
+    <text x="368" y="626" class="detail-body"><tspan id="reason-1" x="368">The OS user ID, source directory and relative path determine</tspan><tspan id="reason-2" x="368" dy="28">the logical file ID.</tspan></text>
+  </g>
+  <path d="M368 675H1122" class="rule" aria-hidden="true"/>
+  <g class="control" id="back" role="button" tabindex="-1" aria-disabled="true">
+    <rect x="880" y="689" width="110" height="40" rx="8"/>
+    <text x="935" y="714" text-anchor="middle">← Back</text>
+  </g>
+  <g class="control" id="next" role="button" tabindex="0" aria-disabled="false">
+    <rect x="1004" y="689" width="118" height="40" rx="8"/>
+    <text x="1063" y="714" text-anchor="middle">Next →</text>
+  </g>
+
+  <script><![CDATA[
+    (() => {
+      const version = "4afbe92e-7c65-575b-9d12-e2f40e377efe";
+      const table = "v_" + version.replaceAll("-", "");
+      const flows = {
+        ingestion: [
+          {
+            label: "Find the CSV",
+            actor: "CLI STARTUP",
+            title: "Find the source CSV",
+            body: [
+              "The CLI scans the configured CSV directory and reads each file’s bytes.",
+              "This example contains 18 rainfall readings across three provinces."
+            ],
+            example: ["CSV · FIRST MATCHING SONGKHLA RECORD",
+              "วันที่วัด,จังหวัด,ชื่อสถานี,ปริมาณฝนมิลลิเมตร",
+              "2026-09-01,สงขลา,สถานีหาดใหญ่,12.4", "Data record: 3"
+            ],
+            reason: ["FILE IDENTITY",
+              "The OS user ID, source directory and relative path determine",
+              "the logical file ID."
+            ]
+          },
+          {
+            label: "Identify the version",
+            actor: "CATALOG",
+            title: "Identify the imported bytes",
+            body: [
+              "The catalog hashes the source bytes with SHA-256 and derives a",
+              "version UUID from the file ID and checksum."
+            ],
+            example: ["VERSION IDENTITY · ONE EXAMPLE IMPORT",
+              "relative path   ตัวอย่างปริมาณฝนรายวัน.csv",
+              "SHA-256         a2d31e1a063b…cf3968712",
+              "version UUID    " + version
+            ],
+            reason: ["REIMPORTS",
+              "Identical bytes for the same file reuse its version and row table.",
+              "Changed bytes get their own version."
+            ]
+          },
+          {
+            label: "Map the columns",
+            actor: "CSV PARSER",
+            title: "Map headers by position",
+            body: [
+              "For a new version, the parser assigns c1 through cN in source order.",
+              "The catalog records each original label, position and inferred type."
+            ],
+            example: ["VERSIONS.COLUMNS · HEADER MAPPING",
+              "c1  วันที่วัด     date",
+              "c2  จังหวัด      text      c3  ชื่อสถานี  text",
+              "c4  ปริมาณฝนมิลลิเมตร     numeric"
+            ],
+            reason: ["ARBITRARY CSV HEADERS",
+              "Duplicate or blank headers each get a distinct ID. A CSV field named",
+              "source_record can coexist with the app’s record-number column."
+            ]
+          },
+          {
+            label: "Store the snapshot",
+            actor: "SQLITE TRANSACTION",
+            title: "Store bytes and queryable rows",
+            body: [
+              "versions.original holds the exact CSV. The table named from the",
+              "version UUID holds parsed rows with affinities for SQL."
+            ],
+            example: ["PER-VERSION ROW TABLE · ONE PARSED RECORD",
+              table,
+              "source_record=3   c1=2026-09-01   c2=สงขลา",
+              "c3=สถานีหาดใหญ่   c4=12.4"
+            ],
+            reason: ["WHY KEEP BOTH IN THE PILOT?",
+              "SQL can filter and sum the rows. Only the original bytes preserve",
+              "the exact quoting, encoding and numeric spelling for recovery."
+            ]
+          },
+          {
+            label: "Publish the version",
+            actor: "SQLITE TRANSACTION",
+            title: "Make this version current",
+            body: [
+              "The transaction updates files.current_version and records an",
+              "enrichment job. A new logical file also gets an access grant."
+            ],
+            example: ["CATALOG RECORDS · AT PUBLICATION",
+              "files.current_version   →  versions.id",
+              "access                  →  file-level grant",
+              "enrichments             →  optional alias job for this version"
+            ],
+            reason: ["ATOMIC PUBLICATION",
+              "The snapshot, row table and current pointer become visible together.",
+              "Background alias generation can run after publication."
+            ]
+          }
+        ],
+        retrieval: [
+          {
+            label: "Search datasets",
+            actor: "AGENT → SEARCH_CSV",
+            title: "Find a candidate dataset",
+            body: [
+              "The agent searches available current datasets by path, source",
+              "headers, units and optional generated search terms."
+            ],
+            example: ["USER QUESTION & MATCHED FILE",
+              "What was the total rainfall in Songkhla in this sample?",
+              "search_csv keywords   ปริมาณฝน",
+              "candidate             ตัวอย่างปริมาณฝนรายวัน.csv"
+            ],
+            reason: ["SEARCH SCOPE",
+              "Discovery sees files in the startup scan that the caller can access.",
+              "The search result includes the candidate’s current version UUID."
+            ]
+          },
+          {
+            label: "Inspect the schema",
+            actor: "AGENT → INSPECT_CSV",
+            title: "Find the measure and filter",
+            body: [
+              "The agent opens the candidate’s schema by version UUID. It uses",
+              "the original labels to choose the province and rainfall columns."
+            ],
+            example: ["INSPECTED SCHEMA · FIELDS USED IN THIS QUERY",
+              "c2   จังหวัด                 province · text",
+              "c4   ปริมาณฝนมิลลิเมตร          rainfall in mm · numeric",
+              "rows                         18 in this imported version"
+            ],
+            reason: ["SCHEMA SCOPE",
+              "Column IDs are positions within this version. If a later CSV",
+              "changes the order, the agent inspects the new mapping."
+            ]
+          },
+          {
+            label: "Resolve access",
+            actor: "BACKEND → CATALOG",
+            title: "Resolve the authorized version",
+            body: [
+              "The backend checks that the requested UUID is current, the file",
+              "was in the startup scan and the caller has a file-level grant."
+            ],
+            example: ["LOOKUP · ALL THREE CONDITIONS MUST MATCH",
+              "files.current_version  =  requested versions.id",
+              "files.id               ∈  startup scan",
+              "access                 =  matching file and caller"
+            ],
+            reason: ["TABLE SELECTION",
+              "After the checks pass, the backend derives v_ plus the UUID’s hex",
+              "digits. A failed check ends the query before it reaches the table."
+            ]
+          },
+          {
+            label: "Run the SQL query",
+            actor: "BACKEND → READ-ONLY SQLITE",
+            title: "Aggregate the matching rows",
+            body: [
+              "The compiler validates the column IDs and binds filter values.",
+              "This query sums rainfall and counts the matching CSV records."
+            ],
+            example: ["SQL · PROJECTION AND FILTER",
+              "SELECT SUM(c4) AS m1, COUNT(*) AS matched_records",
+              "FROM " + table,
+              "WHERE c2 = ?   ·   parameter: สงขลา"
+            ],
+            reason: ["RESULT",
+              "Six Songkhla readings in the sample sum to 98.5 mm."
+            ]
+          },
+          {
+            label: "Return the citation",
+            actor: "AGENT → USER",
+            title: "Return a result with its source",
+            body: [
+              "The answer can cite the relative path, version and filter. The tool",
+              "result carries the checksum and the header labels used in the query."
+            ],
+            example: ["ANSWER · SAMPLE DATASET",
+              "98.5 mm across 6 records matching จังหวัด = สงขลา",
+              "source    ตัวอย่างปริมาณฝนรายวัน.csv",
+              "version   " + version
+            ],
+            reason: ["ORIGINAL FILE RECOVERY",
+              "The operator’s recovery CLI can read the exact bytes for an",
+              "authorized historical version, even after it stops being current."
+            ]
+          }
+        ]
+      };
+
+      const svg = document.documentElement;
+      const element = (id) => document.getElementById(id);
+      const buttons = Array.from(element("steps").children);
+      let mode = "ingestion";
+      let offset = 0;
+
+      function setText(id, value) {
+        element(id).textContent = value ?? "";
+      }
+
+      function writeLines(prefix, count, lines) {
+        for (let i = 0; i < count; i++) {
+          setText(prefix + (i + 1), lines[i]);
+        }
+      }
+
+      function setDisabled(button, disabled) {
+        button.setAttribute("aria-disabled", String(disabled));
+        button.setAttribute("tabindex", disabled ? "-1" : "0");
+      }
+
+      function render() {
+        const stages = flows[mode];
+        const stage = stages[offset];
+        svg.classList.toggle("retrieval", mode === "retrieval");
+        for (const name of Object.keys(flows)) {
+          element(name).setAttribute("aria-pressed", String(mode === name));
+        }
+        buttons.forEach((button, index) => {
+          button.querySelector(".stage-label").textContent = stages[index].label;
+          button.setAttribute("aria-label", "Step " + (index + 1) + " · " + stages[index].label);
+          if (index === offset) {
+            button.setAttribute("aria-current", "step");
+          } else {
+            button.removeAttribute("aria-current");
+          }
+        });
+        setText("progress", "Step " + (offset + 1) + " of " + stages.length);
+        setText("actor", stage.actor);
+        setText("step-title", stage.title);
+        writeLines("body-", 2, stage.body);
+        setText("sample-label", stage.example[0]);
+        writeLines("sample-", 3, stage.example.slice(1));
+        setText("reason-label", stage.reason[0]);
+        writeLines("reason-", 2, stage.reason.slice(1));
+        setDisabled(element("back"), offset === 0);
+        setDisabled(element("next"), offset === stages.length - 1);
+      }
+
+      function activate(button, action) {
+        function run() {
+          if (button.getAttribute("aria-disabled") !== "true") action();
+        }
+        button.addEventListener("click", run);
+        button.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            run();
+          }
+        });
+      }
+
+      for (const name of Object.keys(flows)) {
+        activate(element(name), () => {
+          if (name === mode) return;
+          mode = name;
+          offset = 0;
+          render();
+        });
+      }
+      buttons.forEach((button, index) => {
+        activate(button, () => {
+          offset = index;
+          render();
+        });
+      });
+      for (const [name, delta] of [["back", -1], ["next", 1]]) {
+        const button = element(name);
+        activate(button, () => {
+          offset += delta;
+          render();
+          if (button.getAttribute("aria-disabled") === "true" && document.activeElement === button) {
+            buttons[offset].focus();
+          }
+        });
+      }
+      render();
+    })();
+  ]]></script>
+</svg>
