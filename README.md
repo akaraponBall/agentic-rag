@@ -20,7 +20,8 @@ uv run -m agent_with_tools
 
 Startup indexes the included articles and imports the sample CSV. Try asking
 “How many bikes were rented at each station in September 2026?” Use `/exit`
-to quit.
+to quit. The agent inspects CSV columns before querying and can omit filtering
+and sorting for simple lookups. See the [CSV query format](docs/SPEC.md#structured-csv-pilot).
 
 ## Further reading
 

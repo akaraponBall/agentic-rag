@@ -274,6 +274,24 @@ executed queries, filters, evidence, latency, and ranking. Review numerical
 accuracy, scope, citations, and whether ambiguous questions prompted
 clarification.
 
+### CSV query format comparison
+
+On 30 November 2026, the configured OpenRouter model and GPT-4o mini each ran
+eight paired questions with the same inspected rainfall fixture. This isolated
+the query step. The scorer checked the first tool result against expected rows
+and aggregate values.
+
+| OpenRouter model | Correct first query, existing → simplified | Extra query calls, existing → simplified |
+| --- | ---: | ---: |
+| Configured model | 3/8 → 7/8 | 16 → 0 |
+| GPT-4o mini | 4/8 → 6/8 | 1 → 0 |
+
+The configured model sometimes serialized the nested query as a JSON string.
+The simplified tool decodes that form and applies the same validation. Both
+models still missed the exact tied-extrema result on the first query. The
+fixture and single run per question limit what these results say about
+general model accuracy.
+
 ### Langfuse verification
 
 A prior Langfuse Cloud greeting confirmed model input and output, name, usage,

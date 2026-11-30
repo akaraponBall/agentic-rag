@@ -58,7 +58,7 @@ Direct tools receive `KnowledgeStore` through the SDK run context.
 | `read_article_chunk(chunk_id, neighbors=1)` | Agent | Read a known chunk and up to two neighbors on each side. |
 | `search_csv(keywords, filename)` | Agent with accessible CSVs | Rank up to five authorized current dataset versions by metadata. JSON `null` leaves the filename filter unset. |
 | `inspect_csv(version)` | Agent with accessible CSVs | Read a dataset version's headers, types, units, date ranges, and row count. |
-| `query_csv(version, query)` | Agent with accessible CSVs | Compile a structured request to read-only SQL and return cited rows or aggregates. |
+| `query_csv(version, query)` | Agent with accessible CSVs | Compile selected columns, aggregates, and optional conditions to read-only SQL and return cited results. |
 | `web_search_exa`, `web_fetch_exa` | Agent with Exa configured | Discover sources and read known URLs. |
 
 ## Article ingestion and retrieval
@@ -139,11 +139,18 @@ described in the [runbook](STATUS.md#local-state).
   Re-importing an existing path preserves revocation. These application checks
   assume a private state directory and a trusted local operator.
 - **Query execution.** A structured request resolves to one authorized version.
-  It supports projections, comparisons and presence filters, grouped
-  statistics, arithmetic, and ordering. Expressions and aggregates follow
-  SQL NULL semantics. Division by zero yields NULL. Extremum mode keeps
-  non-null ties before the display limit. Each read-only query has a four-second
-  execution deadline, a 100-row display limit, and a 24,000-byte result budget.
+  The only required query field is `select`. For example, `["c2", "AVG(c4)"]`
+  groups the average of `c4` by `c2`. The compiler accepts column IDs, `COUNT`,
+  `SUM`, `AVG`, `MIN`, and `MAX`, plus one arithmetic operation between two
+  aggregates. Aggregate outputs are named `m1`, `m2`, and so on. Optional
+  `where` conditions combine with AND. Comparison values are bound as SQL
+  parameters. Presence tests use `is null` or `is not null` and omit the value.
+  Optional `sort` takes a selected output ID and a mode. Modes `highest` and
+  `lowest` keep non-null ties before the result limit, while `asc` and `desc`
+  order the results. Without `sort`, results follow source-record or group-key
+  order. Aggregates follow SQL NULL semantics and division by zero yields NULL.
+  Read-only queries have a four-second deadline and a 24,000-byte result budget.
+  The row limit defaults to 100 and can be set between 1 and 100.
   Citations carry the version, checksum, filters, and grouping, or data-record
   numbers for raw projections. SQLite integers and floating-point values can
   lose precision for large integers and high-precision decimals. Integer sums

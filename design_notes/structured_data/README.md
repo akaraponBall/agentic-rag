@@ -142,10 +142,11 @@ version, including after the source path is removed. [Catalog access and recover
    `v_4afbe92e7c65575b9d12e2f40e377efe`. The example UUID depends on the
    import's source root and principal. The agent supplies the UUID and the
    structured query. The backend selects the SQL table.
-4. For total rainfall in Songkhla, the validated query sums `c4` with a bound
-   `c2 = 'สงขลา'` filter. It returns **98.5 mm across six sample records** and
-   cites that version, its checksum, and the applied filter. The first matching
-   reading is record 3 of the CSV, with `c4 = 12.4`.
+4. For total rainfall in Songkhla, the agent sends
+   `{"select":["SUM(c4)"],"where":[{"column":"c2","op":"=","value":"สงขลา"}]}`.
+   The compiler binds the filter value. The result is **98.5 mm across six
+   sample records** and cites that version, its checksum, and the applied
+   filter. The first matching reading is record 3 of the CSV, with `c4 = 12.4`.
 
 [Version authorization](../../agent_with_tools/structured/catalog.py) · [SQL compilation](../../agent_with_tools/structured/query.py) · [Rainfall sample](../../structured_data/ตัวอย่างปริมาณฝนรายวัน.csv)
 

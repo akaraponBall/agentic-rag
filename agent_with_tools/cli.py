@@ -101,6 +101,7 @@ class Diagnostics(RunHooks[KnowledgeStore]):
         self.chunks = set()
         self.activity = activity or (lambda message: None)
         self.model_calls = 0
+        self.csv_query_started: dict[str, float] = {}
 
     async def on_llm_start(self, context, agent, system_prompt, input_items):
         self.model_calls += 1
@@ -145,6 +146,8 @@ class Diagnostics(RunHooks[KnowledgeStore]):
                 f"(MAX_TOOL_CALLS_PER_TURN={self.max_tool_calls})"
             )
         name = getattr(tool, "name", "")
+        if name == "query_csv" and isinstance(context, ToolContext):
+            self.csv_query_started[context.tool_call_id] = perf_counter()
         self.activity(
             {
                 "search_csv": "Finding CSV datasets…",
@@ -173,9 +176,25 @@ class Diagnostics(RunHooks[KnowledgeStore]):
     async def on_tool_end(self, context, agent, tool, result):
         self.activity("Tool returned; reviewing its result…")
         if tool.name in {"search_csv", "query_csv", "inspect_csv"}:
+            data = {"tool": tool.name}
+            if tool.name == "query_csv":
+                if isinstance(context, ToolContext):
+                    started = self.csv_query_started.pop(context.tool_call_id, None)
+                    if started is not None:
+                        data["seconds"] = perf_counter() - started
+                try:
+                    payload = tool_payload(result)
+                except (ValueError, TypeError):
+                    payload = {}
+                if "citation" in payload:
+                    data.update(
+                        version=payload["citation"]["version"],
+                        row_count=len(payload["rows"]),
+                        truncated=payload["truncated"],
+                    )
             self.logger.info(
                 "CSV tool returned.",
-                extra={"event": "tool_result", "data": {"tool": tool.name}},
+                extra={"event": "tool_result", "data": data},
             )
             return
         try:

@@ -1,13 +1,18 @@
 """Compile the finite analytical request language against a resolved schema."""
 
 import json
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .catalog import table
+
+
+class QueryError(ValueError):
+    """A query compilation error whose message is safe to return to the agent."""
 
 
 class Spec(BaseModel):
@@ -16,99 +21,103 @@ class Spec(BaseModel):
 
 class Filter(Spec):
     column: str
-    op: Literal["eq", "ne", "gt", "ge", "lt", "le", "is_null", "is_present"]
-    value: str | None = Field(max_length=256)
+    op: Literal["=", "!=", ">", ">=", "<", "<=", "is null", "is not null"]
+    value: str | None = Field(default=None, max_length=256)
 
 
-class Statistic(Spec):
-    operation: Literal["count", "sum", "avg", "min", "max"]
-    column: str | None
-
-
-class Measure(Spec):
-    left: Statistic
-    operator: Literal["+", "-", "*", "/"] | None
-    right: Statistic | None
+class Sort(Spec):
+    by: str
+    mode: Literal["asc", "desc", "highest", "lowest"]
 
 
 class Query(Spec):
-    columns: list[str] = Field(
-        max_length=16,
-        description="Projected column IDs. Group by these when measures are present.",
+    select: list[Annotated[str, Field(max_length=128)]] = Field(
+        min_length=1,
+        max_length=24,
+        description="Column IDs and aggregates such as c2, AVG(c4), COUNT(*). "
+        "Plain columns group aggregate results.",
     )
-    filters: list[Filter] = Field(max_length=8, description="AND conditions.")
-    measures: list[Measure] = Field(
-        max_length=8,
-        description="Output IDs are m1, m2, etc. COUNT with null column counts rows.",
-    )
-    order_by: str | None = Field(description="Projected column or measure ID.")
-    descending: bool
-    extreme: bool = Field(
-        description="When true return all non-null rows tied for first under the specified ordering."
-    )
-    limit: int = Field(ge=1, le=100)
+    where: list[Filter] = Field(default_factory=list, max_length=8)
+    sort: Sort | None = None
+    limit: int = Field(default=100, ge=1, le=100)
+
+    @model_validator(mode="before")
+    @classmethod
+    def decode_serialized_query(cls, value: object) -> object:
+        # Some model routes serialize the nested object as a JSON string.
+        return json.loads(value) if isinstance(value, str) else value
+
+
+_COLUMN = re.compile(r"c[1-9][0-9]*")
+_STATISTIC = r"(COUNT|SUM|AVG|MIN|MAX)\s*\(\s*(c[1-9][0-9]*|\*)\s*\)"
+_MEASURE = re.compile(
+    rf"{_STATISTIC}(?:\s*([+*/-])\s*{_STATISTIC})?", re.ASCII | re.IGNORECASE
+)
 
 
 def compile_query(dataset, query):
     columns = {c["id"]: c["type"] for c in dataset["columns"]}
+    referenced = set()
 
     def resolve(key):
         if key not in columns:
-            raise ValueError("Unknown column ID.")
+            raise QueryError("Unknown column ID. Use IDs such as c1 from inspect_csv.")
+        referenced.add(key)
         return key
 
-    def statistic(spec):
-        if spec.operation == "count" and spec.column is None:
+    def statistic(operation, column):
+        operation = operation.upper()
+        if operation == "COUNT" and column == "*":
             return "COUNT(*)", "numeric"
-        col = resolve(spec.column)
+        col = resolve(column.lower())
         kind = columns[col]
-        if spec.operation in {"avg", "sum"} and kind != "numeric":
-            raise ValueError("SUM and AVG require numeric columns.")
-        return (
-            f"{spec.operation.upper()}({col})",
-            "numeric" if spec.operation == "count" else kind,
-        )
+        if operation in {"AVG", "SUM"} and kind != "numeric":
+            raise QueryError("SUM and AVG require numeric columns.")
+        return f"{operation}({col})", "numeric" if operation == "COUNT" else kind
 
-    projections = [resolve(col) for col in query.columns]
-    if len(projections) != len(set(projections)):
-        raise ValueError("Duplicate projected column.")
-    outputs = projections.copy()
-    for number, measure in enumerate(query.measures, 1):
-        expr, kind = statistic(measure.left)
-        if (measure.right is None) != (measure.operator is None):
-            raise ValueError(
-                "Arithmetic requires both an operator and right statistic."
+    groups, measures = [], []
+    for item in query.select:
+        item = item.strip()
+        if _COLUMN.fullmatch(item):
+            groups.append(resolve(item))
+            continue
+        match = _MEASURE.fullmatch(item)
+        if match is None:
+            raise QueryError(
+                "Select a column ID from inspect_csv or an aggregate such as SUM(c4)."
             )
-        if measure.right:
-            right, right_kind = statistic(measure.right)
+        operation, column, operator, right_operation, right_column = match.groups()
+        expr, kind = statistic(operation, column)
+        if operator:
+            right, right_kind = statistic(right_operation, right_column)
             if kind != "numeric" or right_kind != "numeric":
-                raise ValueError("Arithmetic requires numeric operands.")
-            if measure.operator == "/":
+                raise QueryError("Arithmetic requires numeric operands.")
+            if operator == "/":
                 expr = f"CAST({expr} AS REAL)"
                 right = f"NULLIF({right}, 0)"
-            expr = f"({expr}) {measure.operator} ({right})"
-        outputs.append(f"m{number}")
-        projections.append(f"{expr} AS m{number}")
-    if not outputs:
-        raise ValueError("Select a column or a measure.")
-    if query.measures:
-        projections.append("count(*) AS matched_records")
-    else:
-        projections.append("source_record")
+            expr = f"({expr}) {operator} ({right})"
+        measures.append(expr)
 
-    ops = {"eq": "=", "ne": "<>", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
+    if len(groups) > 16 or len(measures) > 8:
+        raise QueryError("Select at most 16 columns and 8 aggregates.")
+    if len(groups) != len(set(groups)):
+        raise QueryError("Duplicate projected column.")
+    aliases = [f"m{index}" for index in range(1, len(measures) + 1)]
+    projections = groups + [
+        f"{expr} AS {alias}" for expr, alias in zip(measures, aliases, strict=True)
+    ]
+    projections.append("COUNT(*) AS matched_records" if measures else "source_record")
+
     predicates, params = [], []
-    for filt in query.filters:
+    for filt in query.where:
         col = resolve(filt.column)
-        if filt.op in {"is_null", "is_present"}:
+        if filt.op in {"is null", "is not null"}:
             if filt.value is not None:
-                raise ValueError("Presence tests require a null filter value.")
-            predicates.append(
-                f"{col} IS {'NOT ' if filt.op == 'is_present' else ''}NULL"
-            )
+                raise QueryError("Presence tests require a null filter value.")
+            predicates.append(f"{col} {filt.op.upper()}")
         else:
             if filt.value is None:
-                raise ValueError("Comparison filters require a value.")
+                raise QueryError("Comparison filters require a value.")
             value = filt.value
             if columns[col] == "numeric":
                 try:
@@ -117,50 +126,50 @@ def compile_query(dataset, query):
                         raise InvalidOperation
                     value = str(number)
                 except InvalidOperation:
-                    raise ValueError(
+                    raise QueryError(
                         "Numeric filters require a finite number."
                     ) from None
             elif columns[col] == "date":
                 try:
                     value = date.fromisoformat(value).isoformat()
                 except ValueError:
-                    raise ValueError("Date filters require an ISO date.") from None
-            predicates.append(f"{col} {ops[filt.op]} ?")
+                    raise QueryError("Date filters require an ISO date.") from None
+            predicates.append(f"{col} {filt.op} ?")
             params.append(value)
     sql = f"SELECT {', '.join(projections)} FROM {table(dataset['version'])}"
     if predicates:
         sql += " WHERE " + " AND ".join(predicates)
-    if query.measures and query.columns:
-        sql += " GROUP BY " + ", ".join(query.columns)
-    stable = query.columns if query.measures else ["source_record"]
-    key = query.order_by
-    if key is not None and key not in outputs:
-        raise ValueError("Ordering requires a selected column or measure ID.")
-    if query.extreme:
-        if key is None:
-            raise ValueError("Extrema require an ordering.")
-        func = "MAX" if query.descending else "MIN"
-        sql = f"WITH results AS ({sql}) SELECT * FROM results WHERE {key}=(SELECT {func}({key}) FROM results)"
-    order = (
-        [key + (" DESC" if query.descending else " ASC") + " NULLS LAST"] if key else []
-    )
-    order.extend(col for col in stable if col != key)
+    if measures and groups:
+        sql += " GROUP BY " + ", ".join(groups)
+    stable = groups if measures else ["source_record"]
+    order = []
+    if query.sort:
+        key = query.sort.by
+        mode = query.sort.mode
+        if key not in groups and key not in aliases:
+            raise QueryError(
+                "Sorting requires a selected column ID or an alias like m1."
+            )
+        if mode in {"highest", "lowest"}:
+            func = "MAX" if mode == "highest" else "MIN"
+            sql = f"WITH results AS ({sql}) SELECT * FROM results WHERE {key}=(SELECT {func}({key}) FROM results)"
+        direction = "DESC" if mode in {"desc", "highest"} else "ASC"
+        order.append(f"{key} {direction} NULLS LAST")
+        stable = [col for col in stable if col != key]
+    order.extend(stable)
     if order:
         sql += " ORDER BY " + ", ".join(order)
-    return sql + " LIMIT ?", [*params, query.limit + 1]
+    return sql + " LIMIT ?", [*params, query.limit + 1], referenced
 
 
 def execute(catalog, version, query):
     with catalog.connect(readonly=True) as db:
         dataset = catalog.resolve(db, version)
-        sql, params = compile_query(dataset, query)
+        sql, params, keys = compile_query(dataset, query)
         citation = {
             k: dataset[k] for k in ("path", "dataset_id", "version", "checksum")
         }
-        citation["query"] = query.model_dump()
-        keys = set(query.columns) | {f.column for f in query.filters}
-        for measure in query.measures:
-            keys.update(s.column for s in (measure.left, measure.right) if s)
+        citation["query"] = query.model_dump(exclude_defaults=True)
         citation["headers"] = {
             c["id"]: c["header"] for c in dataset["columns"] if c["id"] in keys
         }

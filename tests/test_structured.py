@@ -18,34 +18,19 @@ from agent_with_tools.structured.parser import Records
 from agent_with_tools.structured.query import Query, execute
 
 FIXTURES = Path(__file__).resolve().parents[1] / "evaluations/structured/fixtures"
-DAY = {"column": "c3", "op": "eq", "value": "2026-11-01"}
-CITY = {"column": "c2", "op": "eq", "value": "Bangkok"}
+DAY = {"column": "c3", "op": "=", "value": "2026-11-01"}
+CITY = {"column": "c2", "op": "=", "value": "Bangkok"}
 
 
 def query(**changes):
     return Query.model_validate(
         {
-            "columns": ["c1", "c4"],
-            "measures": [],
-            "filters": [DAY, CITY],
-            "extreme": True,
-            "order_by": "c4",
-            "descending": True,
-            "limit": 100,
+            "select": ["c1", "c4"],
+            "where": [DAY, CITY],
+            "sort": {"by": "c4", "mode": "highest"},
         }
         | changes
     )
-
-
-def measure(left, operator=None, right=None):
-    def stat(op):
-        return {"column": "c4", "operation": op}
-
-    return {
-        "left": stat(left),
-        "operator": operator,
-        "right": stat(right) if right else None,
-    }
 
 
 class ParsingTests(unittest.TestCase):
@@ -132,29 +117,22 @@ class CatalogTests(unittest.TestCase):
 
         self.assertEqual(run()["rows"], [{"c1": "00125", "c4": 68, "source_record": 2}])
         grouped = run(
-            columns=["c2"],
-            filters=[DAY],
-            measures=[measure("count"), measure("avg")],
-            order_by="c2",
-            descending=False,
-            extreme=False,
+            select=["c2", "COUNT(c4)", "AVG(c4)"],
+            where=[DAY],
+            sort=None,
         )["rows"]
         self.assertEqual(
             [(r["c2"], r["m1"], Decimal(r["m2"])) for r in grouped],
             [("Bangkok", 2, Decimal("55.25")), ("Nonthaburi", 1, Decimal(91))],
         )
         diff = run(
-            columns=[],
-            measures=[measure("max", "-", "min")],
-            order_by=None,
-            extreme=False,
+            select=["MAX(c4) - MIN(c4)"],
+            sort=None,
         )
         self.assertEqual(diff["rows"], [{"m1": "25.5", "matched_records": 2}])
-        empty = run(filters=[DAY | {"value": "2027-01-01"}])
+        empty = run(where=[DAY | {"value": "2027-01-01"}])
         self.assertFalse(empty["rows"])
-        self.assertEqual(
-            empty["citation"]["query"]["filters"][0]["value"], "2027-01-01"
-        )
+        self.assertEqual(empty["citation"]["query"]["where"][0]["value"], "2027-01-01")
 
     def test_authorization(self):
         outsider = Catalog(self.root, "outsider", self.catalog.path)
@@ -194,19 +172,56 @@ class CatalogTests(unittest.TestCase):
                 execute(
                     self.catalog,
                     self.version,
-                    query(filters=[{"column": column, "op": "eq", "value": value}]),
+                    query(where=[{"column": column, "op": "=", "value": value}]),
                 )
         ratio = execute(
             self.catalog,
             self.version,
             query(
-                columns=[],
-                measures=[measure("max", "/", "min")],
-                order_by=None,
-                extreme=False,
+                select=["MAX(c4) / MIN(c4)"],
+                sort=None,
             ),
         )
         self.assertEqual(Decimal(ratio["rows"][0]["m1"]), Decimal("1.6"))
+
+    def test_select_expressions_and_optional_sort(self):
+        result = execute(self.catalog, self.version, Query(select=["c1"]))
+        self.assertEqual([row["source_record"] for row in result["rows"]], [1, 2, 3, 4])
+        self.assertEqual(result["citation"]["query"], {"select": ["c1"]})
+        self.assertEqual(
+            execute(self.catalog, self.version, Query(select=["count ( * )"]))["rows"],
+            [{"m1": 4, "matched_records": 4}],
+        )
+        for item, error in (
+            ("MEDIAN(c4)", "aggregate such as"),
+            ("SUM(*)", "Unknown column ID"),
+            ("SUM(c42)", "Unknown column ID"),
+            ("MAX(c4) - MIN(c4) + SUM(c4)", "aggregate such as"),
+        ):
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, error):
+                execute(self.catalog, self.version, Query(select=[item]))
+
+    def test_query_tool_accepts_serialized_objects_and_returns_validation_help(self):
+        from agents.tool_context import ToolContext
+
+        from agent_with_tools.structured.tools import query_csv
+
+        async def invoke(query_arg):
+            args = json.dumps({"version": self.version, "query": query_arg})
+            context = ToolContext(
+                context=SimpleNamespace(csv=self.catalog),
+                tool_name="query_csv",
+                tool_call_id="fixture",
+                tool_arguments=args,
+            )
+            return str(await query_csv.on_invoke_tool(context, args))
+
+        result = json.loads(asyncio.run(invoke('{"select":["COUNT(*)"]}')))
+        self.assertEqual(result["rows"], [{"m1": 4, "matched_records": 4}])
+        self.assertIn(
+            "column ID from inspect_csv",
+            asyncio.run(invoke({"select": ["station_id"]})),
+        )
 
     def test_enrichment(self):
         response = SimpleNamespace(
@@ -262,18 +277,13 @@ class CatalogTests(unittest.TestCase):
         queries = [
             query(),
             query(
-                columns=["c2"],
-                filters=[DAY],
-                measures=[measure("count"), measure("avg")],
-                order_by="c2",
-                descending=False,
-                extreme=False,
+                select=["c2", "COUNT(c4)", "AVG(c4)"],
+                where=[DAY],
+                sort=None,
             ),
             query(
-                columns=[],
-                measures=[measure("max", "-", "min")],
-                order_by=None,
-                extreme=False,
+                select=["MAX(c4) - MIN(c4)"],
+                sort=None,
             ),
         ]
         results = []
@@ -289,6 +299,14 @@ class CatalogTests(unittest.TestCase):
             body = json.loads(request.content)
             msg = body["messages"][-1]
             if step == 0:
+                query_tool = next(
+                    item["function"]
+                    for item in body["tools"]
+                    if item["function"]["name"] == "query_csv"
+                )
+                self.assertEqual(
+                    query_tool["parameters"]["$defs"]["Query"]["required"], ["select"]
+                )
                 self.assertEqual(msg["content"], questions[len(results)])
                 tool, args = "search_csv", {"keywords": "rain_24h_mm", "filename": None}
             elif step == 1:
@@ -301,7 +319,12 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(schema["columns"][-1]["units"], ["mm"])
                 tool, args = (
                     "query_csv",
-                    {"version": version, "query": queries[len(results)].model_dump()},
+                    {
+                        "version": version,
+                        "query": queries[len(results)].model_dump(
+                            exclude_defaults=True
+                        ),
+                    },
                 )
             else:
                 result = cli.tool_payload(msg["content"])
@@ -408,12 +431,25 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(results[2]["rows"][0]["m1"], "25.5")
         for result, spec in zip(results, queries, strict=True):
-            self.assertEqual(result["citation"]["query"], spec.model_dump())
+            self.assertEqual(
+                result["citation"]["query"], spec.model_dump(exclude_defaults=True)
+            )
             self.assertEqual(result["citation"]["version"], version)
         logs = list(settings.state.rglob("*.jsonl"))
         self.assertEqual(len(logs), 1)
         self.assertIn(f"uid-{os.getuid()}", logs[0].parts)
         self.assertEqual(logs[0].read_text().count('"event": "langfuse_trace"'), 3)
+        csv_results = [
+            event["data"]
+            for line in logs[0].read_text().splitlines()
+            if (event := json.loads(line)).get("event") == "tool_result"
+            and event["data"]["tool"] == "query_csv"
+        ]
+        self.assertEqual([entry["row_count"] for entry in csv_results], [1, 2, 1])
+        for entry in csv_results:
+            self.assertEqual(entry["version"], version)
+            self.assertGreaterEqual(entry["seconds"], 0)
+            self.assertFalse(entry["truncated"])
         spans = exporter.get_finished_spans()
         self.assertEqual(sum(span.name == "rag-turn" for span in spans), 3)
         self.assertTrue(any("query_csv" in span.name for span in spans))
@@ -425,9 +461,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.prepare()
         version = self.catalog.search("limits.csv")[0]["version"]
-        spec = query(
-            columns=["c1", "c2"], measures=[], filters=[], order_by=None, extreme=False
-        )
+        spec = Query(select=["c1", "c2"])
         result = execute(self.catalog, version, spec)
         self.assertTrue(result["truncated"])
         self.assertEqual(
@@ -437,16 +471,5 @@ class CatalogTests(unittest.TestCase):
                 {"c1": None, "c2": "second", "source_record": 2},
             ],
         )
-        ratio = {
-            "left": {"operation": "sum", "column": "c1"},
-            "operator": "/",
-            "right": {"operation": "min", "column": "c1"},
-        }
-        result = execute(
-            self.catalog,
-            version,
-            query(
-                columns=[], measures=[ratio], filters=[], order_by=None, extreme=False
-            ),
-        )
+        result = execute(self.catalog, version, Query(select=["SUM(c1) / MIN(c1)"]))
         self.assertEqual(result["rows"], [{"m1": None, "matched_records": 3}])
