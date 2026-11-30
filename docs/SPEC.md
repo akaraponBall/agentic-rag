@@ -36,17 +36,18 @@ application control. It imports changed CSVs, then enables CSV tools if the
 catalog has accessible datasets. `--ingest-only` exits after ingestion. For
 chat, the CLI opens configured MCP connections and sets up the SDK agent
 `local assistant` with the local tools, external tools, and conversation history.
-Direct tools receive `KnowledgeStore` through the SDK run context.
+Conversational tools use the SDK run context to access the article store and
+the optional CSV catalog. Startup ingestion receives the article store directly.
 
 ## Source map
 
 | Entry point | Responsibility |
 | --- | --- |
 | [`cli.py`](../agent_with_tools/cli.py), [`terminal.py`](../agent_with_tools/terminal.py) | Startup, SDK loop, limits, rollback, terminal interaction, and shutdown. |
-| [`store.py`](../agent_with_tools/store.py), [`tools.py`](../agent_with_tools/tools.py), [`documents.py`](../agent_with_tools/documents.py) | Article ingestion, retrieval, direct SDK functions, stable document IDs, and index metadata. |
-| [`lexical.py`](../agent_with_tools/lexical.py) | Shared English–Thai BM25 representation and tokenizer identity. |
-| [`structured/`](../agent_with_tools/structured/) | CSV parsing, versioned SQLite catalog, lexical discovery, SQL compilation, and citations. |
-| [`model.py`](../agent_with_tools/model.py), [`config.py`](../agent_with_tools/config.py), [`prompts.py`](../agent_with_tools/prompts.py) | Model API compatibility, validated settings, and instructions for evidence and tool selection. |
+| [`articles/`](../agent_with_tools/articles/) | Article ingestion, stable document IDs, index metadata, English–Thai BM25, and SDK retrieval tools. |
+| [`structured/`](../agent_with_tools/structured/) | CSV parsing, versioned SQLite catalog, lexical discovery, enrichment, SQL compilation, and SDK query tools. |
+| [`model.py`](../agent_with_tools/model.py), [`config.py`](../agent_with_tools/config.py), [`context.py`](../agent_with_tools/context.py) | Model API compatibility, validated settings, and shared tool context. |
+| [`prompts.py`](../agent_with_tools/prompts.py) | Agent and CSV enrichment prompts, tool descriptions, and tool argument guidance. |
 | [`mcp_connections.py`](../agent_with_tools/mcp_connections.py), [`logging_config.py`](../agent_with_tools/logging_config.py), [`observability.py`](../agent_with_tools/observability.py) | External tools, local diagnostics, and trace export. |
 
 ## Tool surface

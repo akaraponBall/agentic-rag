@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..prompts import QUERY_CSV_SELECT_DESCRIPTION
 from .catalog import table
 
 
@@ -34,8 +35,7 @@ class Query(Spec):
     select: list[Annotated[str, Field(max_length=128)]] = Field(
         min_length=1,
         max_length=24,
-        description="Column IDs and aggregates such as c2, AVG(c4), COUNT(*). "
-        "Plain columns group aggregate results.",
+        description=QUERY_CSV_SELECT_DESCRIPTION,
     )
     where: list[Filter] = Field(default_factory=list, max_length=8)
     sort: Sort | None = None

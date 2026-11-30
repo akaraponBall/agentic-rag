@@ -5,7 +5,6 @@ import json
 import math
 import os
 import sys
-from contextlib import asynccontextmanager
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -21,21 +20,19 @@ from agents.tool_context import ToolContext
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 
+from .articles.store import KnowledgeStore
+from .articles.tools import ingest_articles, read_article_chunk, search_articles
 from .config import Settings
-from .logging_config import close_logging, configure_logging
+from .context import AgentContext
+from .logging_config import close_logging, configure_logging, log_tool_call
 from .mcp_connections import connect_mcp_servers
 from .model import ModelCaller
 from .observability import Observability
-from .prompts import INSTRUCTIONS
-from .store import KnowledgeStore
+from .prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
 from .structured.catalog import Catalog, catalog_path, scan
+from .structured.enrichment import csv_worker
+from .structured.tools import TOOLS as CSV_TOOLS
 from .terminal import HELP, Terminal
-from .tools import (
-    ingest_articles,
-    log_tool_call,
-    read_article_chunk,
-    search_articles,
-)
 
 
 def log_turn_error(logger, error, settings, log_path, *, turn_timed_out=False):
@@ -91,7 +88,7 @@ def tool_payload(value: Any) -> dict[str, Any]:
     return value
 
 
-class Diagnostics(RunHooks[KnowledgeStore]):
+class Diagnostics(RunHooks[AgentContext]):
     """Enforce limits and summarize results; local tools own their invocation logs."""
 
     def __init__(self, logger, settings, tool_schemas, activity=None):
@@ -290,26 +287,6 @@ async def terminal_input():
         loop.remove_reader(sys.stdin.fileno())
 
 
-@asynccontextmanager
-async def csv_worker(catalog, client, settings, logger):
-    task = None
-    if catalog and catalog.aliases:
-        from .structured.enrichment import enrich
-
-        task = asyncio.create_task(enrich(catalog, client, settings.model, logger))
-    try:
-        yield
-    finally:
-        if task:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception as error:  # noqa: BLE001 - background enrichment is optional
-                logger.warning("CSV enrichment stopped (%s).", type(error).__name__)
-
-
 async def run(args):
     settings = Settings.load()
 
@@ -364,17 +341,14 @@ async def run(args):
             csv_tools = []
             instructions = INSTRUCTIONS
             if csv_catalog:
-                from .structured.tools import INSTRUCTIONS as CSV_INSTRUCTIONS
-                from .structured.tools import TOOLS
-
                 with terminal.busy("Preparing CSV datasets…"):
                     await asyncio.to_thread(csv_catalog.prepare, paths, logger)
-                store.csv = csv_catalog
                 if await asyncio.to_thread(csv_catalog.search, ""):
-                    csv_tools = TOOLS
+                    csv_tools = CSV_TOOLS
                     instructions += CSV_INSTRUCTIONS
             if args.ingest_only:
                 return
+            context = AgentContext(articles=store, csv=csv_catalog)
             async with connect_mcp_servers(args.mcp_config, logger) as mcp_servers:
                 tools = [search_articles, read_article_chunk, *csv_tools]
                 tool_schemas = [
@@ -415,7 +389,7 @@ async def run(args):
                         ) as client,
                         csv_worker(csv_catalog, client, settings, logger),
                     ):
-                        agent = Agent[KnowledgeStore](
+                        agent = Agent[AgentContext](
                             name="local assistant",
                             instructions=instructions,
                             model=ModelCaller(
@@ -497,7 +471,7 @@ async def run(args):
                                         result = await observability.run_turn(
                                             agent,
                                             question,
-                                            context=store,
+                                            context=context,
                                             session=session,
                                             hooks=diagnostics,
                                             max_turns=settings.max_turns,

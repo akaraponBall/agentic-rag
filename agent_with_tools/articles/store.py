@@ -12,10 +12,9 @@ from fastembed import SparseTextEmbedding
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI, omit
 from qdrant_client import QdrantClient, models
 
-from .config import Settings
+from ..config import Settings
 from .documents import atomic_json, digest, workspace_id
 from .lexical import BilingualBM25, lexical_identity
-from .structured.catalog import Catalog
 
 
 def chunk_text(text: str, size: int, overlap: int):
@@ -69,7 +68,6 @@ class KnowledgeStore:
         self._sparse_identity = None
         self.manifest_path = settings.state / "index.json"
         self.manifest = None
-        self.csv: Catalog | None = None
 
     def progress(self, message, **data):
         self.logger.info(

@@ -146,6 +146,24 @@ class ConsoleHandler(logging.Handler):
             self.handleError(record)
 
 
+def log_tool_call(logger, name, arguments, chunk=None):
+    """Keep exact execution arguments in data and a readable reference in the message."""
+    displayed = arguments
+    if chunk is not None:
+        displayed = {
+            **arguments,
+            "chunk_id": f"{chunk['source']}, lines {chunk['line_start']}-{chunk['line_end']}",
+        }
+    logger.info(
+        f"[agent chose] {name}({json.dumps(displayed, ensure_ascii=False)})",
+        extra={
+            "event": "tool_selected",
+            "data": {"name": name, "arguments": arguments},
+            "console": True,
+        },
+    )
+
+
 def configure_logging(state: Path, conversation_id: str, secrets=(), *, verbose=False):
     directory = state / "logs"
     directory.mkdir(parents=True, exist_ok=True)

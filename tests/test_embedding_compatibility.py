@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import httpx
 from openai import AsyncOpenAI
 
-from agent_with_tools.store import KnowledgeStore
+from agent_with_tools.articles.store import KnowledgeStore
 
 
 class EmbeddingCompatibilityTests(unittest.IsolatedAsyncioTestCase):

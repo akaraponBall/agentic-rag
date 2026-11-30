@@ -28,12 +28,13 @@ from fastembed import SparseTextEmbedding
 from openai import APITimeoutError, AuthenticationError, BadRequestError
 
 from agent_with_tools import cli
+from agent_with_tools.articles.store import KnowledgeStore, chunk_text
+from agent_with_tools.articles.tools import read_article_chunk, search_articles
 from agent_with_tools.cli import tool_payload
 from agent_with_tools.config import ROOT, Settings
+from agent_with_tools.context import AgentContext
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.mcp_connections import connect_mcp_servers
-from agent_with_tools.store import KnowledgeStore, chunk_text
-from agent_with_tools.tools import read_article_chunk, search_articles
 
 CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 
@@ -227,7 +228,7 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         request = httpx.Request("POST", "http://fixture/embeddings")
         args = {"query": "ZXQ9917", "limit": 2}
         context = ToolContext(
-            context=self.store,
+            context=AgentContext(articles=self.store),
             tool_name="search_articles",
             tool_call_id="search",
             tool_arguments=json.dumps(args),
@@ -247,7 +248,7 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(embed.call_count, 1)
             args = {"chunk_id": result["chunks"][0]["chunk_id"], "neighbors": 1}
             context = ToolContext(
-                context=self.store,
+                context=AgentContext(articles=self.store),
                 tool_name="read_article_chunk",
                 tool_call_id="read",
                 tool_arguments=json.dumps(args),
@@ -448,10 +449,12 @@ class CliIntegrationTests(unittest.TestCase):
                 )
                 env = dict(
                     os.environ,
+                    PYTHON_DOTENV_DISABLED="1",
                     LLM_SERVER=f"http://127.0.0.1:{server.server_port}/v1",
                     LLM_API_KEY="fixture-key",
                     RAG_STATE_DIR=str(root / "state"),
                     RAG_ARTICLES_DIR=str(articles),
+                    RAG_CSV_DIR=str(root / "structured_data"),
                     RAG_LLM_MODEL="gemma4",
                     RAG_EMBEDDING_MODEL="embeddinggemma",
                     # Keep the fixture independent of tracing services.
@@ -467,7 +470,8 @@ class CliIntegrationTests(unittest.TestCase):
                     RAG_BM25_LANGUAGE="english",
                     TURN_TIMEOUT="30",
                 )
-                # Explicitly override .env as well as inherited environment values.
+                # Force chat and embeddings through the local fixture.
+                env.pop("DGX_MODEL_CALL", None)
                 env["EMBEDDING_SERVER"] = env["LLM_SERVER"]
                 env["EMBEDDING_API_KEY"] = env["LLM_API_KEY"]
                 command = [

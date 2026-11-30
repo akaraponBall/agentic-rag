@@ -11,7 +11,7 @@ from pathlib import Path
 from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient, models
 
-from agent_with_tools.lexical import BilingualBM25, lexical_identity
+from agent_with_tools.articles.lexical import BilingualBM25, lexical_identity
 
 
 def compare(dataset, cache):

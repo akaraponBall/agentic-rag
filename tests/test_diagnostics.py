@@ -15,12 +15,12 @@ from agents.items import ModelResponse
 from agents.usage import Usage
 from openai import APITimeoutError
 
-from agent_with_tools.cli import Diagnostics, log_turn_error
-from agent_with_tools.logging_config import close_logging, configure_logging
-from agent_with_tools.tools import (
+from agent_with_tools.articles.tools import (
     read_article_chunk,
     search_articles,
 )
+from agent_with_tools.cli import Diagnostics, log_turn_error
+from agent_with_tools.logging_config import close_logging, configure_logging
 
 
 class TurnErrorTests(unittest.TestCase):
