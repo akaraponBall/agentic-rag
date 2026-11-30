@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="810" viewBox="0 0 1440 810"
+     role="img" aria-labelledby="title desc">
+  <title id="title">From CSV to cited answer</title>
+  <desc id="desc">How Agentic RAG imports local tables and answers questions with read-only SQL. The upper row shows startup ingestion, the lower row shows the turn, and the bottom gives a worked example.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" orient="auto" refX="6" refY="3.5">
+      <path d="M0 0 7 3.5 0 7Z" fill="#176354"/>
+    </marker>
+    <style>
+      text{font-family:system-ui,'DejaVu Sans',sans-serif;fill:#16263d}
+      .heading{font-size:58px;font-weight:730;letter-spacing:-1.8px}
+      .subtitle{font-size:23px;fill:#42546a}
+      .phase{font-size:19px;font-weight:750;letter-spacing:1px;fill:#176354}
+      .card{fill:#fff;stroke:#9fcbbb;stroke-width:1.2}
+      .name{font-size:24px;font-weight:720}
+      .detail{font-size:20px;fill:#384e64}
+      .tag{font:15px 'DejaVu Sans Mono',monospace;fill:#176354}
+      .edge{stroke:#176354;stroke-width:2;marker-end:url(#arrow)}
+      .demo-label{font-size:15px;letter-spacing:1px;font-weight:750;fill:#bcd7f0}
+      .demo-copy{font-size:21px;fill:white}
+      .citation{font-size:16px;fill:#c5d9ed}
+    </style>
+  </defs>
+  <rect width="1440" height="810" fill="#f4f7fb"/>
+  <text class="heading" x="60" y="92">From CSV to cited answer</text>
+  <text class="subtitle" x="62" y="131">How Agentic RAG imports local tables and answers questions with read-only SQL.</text>
+  <g aria-label="Startup ingestion">
+    <text class="phase" x="62" y="190">Startup ingestion</text>
+    <g transform="translate(60 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Scan CSV files</text>
+      <text class="detail" x="18" y="72">Read the bytes and hash<tspan x="18" dy="25">them with SHA-256.</tspan></text>
+      <text class="tag" x="25" y="139">structured_data/</text>
+    </g>
+    <line class="edge" x1="366" y1="288" x2="392" y2="288"/>
+    <g transform="translate(400 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Resolve the version</text>
+      <text class="detail" x="18" y="72">Reuse identical bytes for<tspan x="18" dy="25">the same logical file.</tspan></text>
+      <text class="tag" x="25" y="139">File ID + checksum</text>
+    </g>
+    <line class="edge" x1="706" y1="288" x2="732" y2="288"/>
+    <g transform="translate(740 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Parse new versions</text>
+      <text class="detail" x="18" y="72">Map headers by position<tspan x="18" dy="25">and infer column types.</tspan></text>
+      <text class="tag" x="25" y="139">c1 … cN</text>
+    </g>
+    <line class="edge" x1="1046" y1="288" x2="1072" y2="288"/>
+    <g transform="translate(1080 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Publish the version</text>
+      <text class="detail" x="18" y="72">Save bytes and rows.<tspan x="18" dy="25">Set the current pointer.</tspan></text>
+      <text class="tag" x="25" y="139">One SQLite transaction</text>
+    </g>
+  </g>
+  <g aria-label="During a question">
+    <text class="phase" x="62" y="407">During a question</text>
+    <g transform="translate(60 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Find a dataset</text>
+      <text class="detail" x="18" y="72">Rank accessible current<tspan x="18" dy="25">versions by metadata.</tspan></text>
+      <text class="tag" x="25" y="139">search_csv</text>
+    </g>
+    <line class="edge" x1="366" y1="505" x2="392" y2="505"/>
+    <g transform="translate(400 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Inspect the schema</text>
+      <text class="detail" x="18" y="72">Check the measure, units,<tspan x="18" dy="25">and filter columns.</tspan></text>
+      <text class="tag" x="25" y="139">inspect_csv</text>
+    </g>
+    <line class="edge" x1="706" y1="505" x2="732" y2="505"/>
+    <g transform="translate(740 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Query the version</text>
+      <text class="detail" x="18" y="72">Check access and validate<tspan x="18" dy="25">columns. Bind filter values.</tspan></text>
+      <text class="tag" x="25" y="139">query_csv · read-only SQL</text>
+    </g>
+    <line class="edge" x1="1046" y1="505" x2="1072" y2="505"/>
+    <g transform="translate(1080 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e0f0e8"/>
+      <text class="name" x="18" y="37">Cite the calculation</text>
+      <text class="detail" x="18" y="72">Report the result with the<tspan x="18" dy="25">dataset version and filter.</tspan></text>
+      <text class="tag" x="25" y="139">Source path + version</text>
+    </g>
+  </g>
+  <g aria-label="Worked example">
+    <rect x="60" y="626" width="1320" height="144" rx="20" fill="#152941"/>
+    <path d="M692 649V746" stroke="#587088"/>
+    <text class="demo-label" x="84" y="658">EXAMPLE QUESTION</text>
+    <text class="demo-copy" x="84" y="692">What was the total rainfall in Songkhla<tspan x="84" dy="27">in the Thai rainfall sample?</tspan></text>
+    <text class="demo-label" x="718" y="658">ANSWER WITH EVIDENCE</text>
+    <text class="demo-copy" x="718" y="685">98.5 mm across 6 records.<tspan x="718" dy="25">Sum rainfall c4 where province c2 is Songkhla.</tspan></text>
+    <text class="citation" x="718" y="740">Thai rainfall CSV · returned version UUID · province = Songkhla</text>
+  </g>
+</svg>

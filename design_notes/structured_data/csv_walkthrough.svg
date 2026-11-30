@@ -296,7 +296,7 @@
               "WHERE c2 = ?   ·   parameter: สงขลา"
             ],
             reason: ["RESULT",
-              "Six Songkhla readings in the sample sum to 98.5 mm."
+              "The tool returns m1 = 98.5 and matched_records = 6."
             ]
           },
           {

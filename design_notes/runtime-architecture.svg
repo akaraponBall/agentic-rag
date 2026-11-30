@@ -1,0 +1,248 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900"
+     role="group" aria-labelledby="title desc">
+  <title id="title">Agentic RAG runtime architecture</title>
+  <desc id="desc">The terminal, CLI, and chat model share one agent loop. At startup articles are indexed in Qdrant and CSVs are imported into SQLite. During questions each tool path returns evidence and citations to the same agent. Select Articles or CSVs, then use Play to follow an example turn.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse">
+      <path d="M0 0 7 3.5 0 7Z" fill="#476782"/>
+    </marker>
+    <style>
+      text{font-family:system-ui,'DejaVu Sans',sans-serif;fill:#182b43}
+      .heading{font-size:52px;font-weight:730;letter-spacing:-1.5px}
+      .subtitle{font-size:22px;fill:#42566c}
+      .name{font-size:21px;font-weight:720}
+      .detail{font-size:16px;fill:#42566c}
+      .route-label{font-size:15px;font-weight:650;fill:#3b5770}
+      .section{font-size:28px;font-weight:730;letter-spacing:-.4px}
+      .phase{font-size:13px;font-weight:750;letter-spacing:1.3px}
+      .articles .section,.articles .phase{fill:#1e5095}
+      .csv .section,.csv .phase{fill:#176354}
+      .node rect{fill:#fff;stroke:#adbed0;stroke-width:1.25}
+      .articles .node rect{stroke:#a9bee0}
+      .csv .node rect{stroke:#9fcbbb}
+      .route{fill:none;stroke:#567590;stroke-width:2;marker-end:url(#arrow)}
+      .both{marker-start:url(#arrow)}
+      .node.active rect{stroke:#ad5c11;stroke-width:3px;fill:#fff7e7}
+      .route.active{stroke:#ad5c11;stroke-width:4px}
+      .control{cursor:pointer}
+      .control rect{fill:#fff;stroke:#a5b6c8}
+      .control text{font-size:15px;font-weight:700;pointer-events:none}
+      .control[aria-pressed="true"] rect{fill:#254d72;stroke:#254d72}
+      .control[aria-pressed="true"] text{fill:white}
+      .control:hover rect,.control:focus-visible rect{stroke:#ad5c11;stroke-width:3px}
+      .status{font-size:16px;fill:#dceafa}
+    </style>
+  </defs>
+
+  <rect width="1440" height="900" fill="#f4f7fb"/>
+  <text class="heading" x="55" y="77">Agentic RAG runtime architecture</text>
+  <text class="subtitle" x="57" y="115">One agent loop handles article evidence and structured CSV results.</text>
+
+  <g id="terminal" class="node" transform="translate(56 152)">
+    <rect width="246" height="94" rx="14"/>
+    <text class="name" x="18" y="36">Terminal user</text>
+    <text class="detail" x="18" y="65">Asks and reads the answer</text>
+  </g>
+  <path id="user-link" class="route both" d="M308 202H488"/>
+  <text class="route-label" x="398" y="185" text-anchor="middle">Question ↔ answer</text>
+
+  <g id="agent" class="node" transform="translate(494 152)">
+    <rect width="452" height="94" rx="14"/>
+    <text class="name" x="226" y="34" text-anchor="middle">CLI + OpenAI Agents SDK</text>
+    <text class="detail" x="226" y="61" text-anchor="middle">Startup, prompts, tool dispatch, and turn limits</text>
+    <text class="detail" x="226" y="82" text-anchor="middle">Shared run context holds both data sources</text>
+  </g>
+  <path id="model-link" class="route both" d="M952 202H1131"/>
+  <text class="route-label" x="1042" y="185" text-anchor="middle">Context ↔ decisions</text>
+  <g id="model" class="node" transform="translate(1137 152)">
+    <rect width="247" height="94" rx="14"/>
+    <text class="name" x="18" y="36">Chat model API</text>
+    <text class="detail" x="18" y="65">Chooses tools and answers</text>
+  </g>
+
+  <path id="article-link" class="route both" d="M687 253V300H378V336"/>
+  <path id="csv-link" class="route both" d="M753 253V300H1062V336"/>
+  <text class="route-label" x="510" y="285" text-anchor="middle">Startup and tool calls ↔ passages</text>
+  <text class="route-label" x="930" y="285" text-anchor="middle">Startup and tool calls ↔ rows</text>
+
+  <g class="articles" aria-label="Text article process">
+    <rect x="56" y="343" width="644" height="355" rx="20" fill="#eaf1fc" stroke="#aabfdf"/>
+    <text class="section" x="80" y="386">Text articles</text>
+    <text class="phase" x="676" y="382" text-anchor="end">STARTUP</text>
+    <g class="node" transform="translate(80 410)">
+      <rect width="174" height="98" rx="12"/>
+      <text class="name" x="14" y="33">Source files</text>
+      <text class="detail" x="14" y="60">UTF-8 Markdown</text>
+      <text class="detail" x="14" y="81">and plain text</text>
+    </g>
+    <path class="route" d="M258 459H285"/>
+    <g class="node" transform="translate(291 410)">
+      <rect width="174" height="98" rx="12"/>
+      <text class="name" x="14" y="33">Indexing</text>
+      <text class="detail" x="14" y="60">Chunk, embed, and</text>
+      <text class="detail" x="14" y="81">build BM25 vectors</text>
+    </g>
+    <path class="route" d="M469 459H496"/>
+    <g id="qdrant" class="node" transform="translate(502 410)">
+      <rect width="174" height="98" rx="12"/>
+      <text class="name" x="14" y="33">Qdrant</text>
+      <text class="detail" x="14" y="60">Active index with</text>
+      <text class="detail" x="14" y="81">text and vectors</text>
+    </g>
+    <path id="qdrant-link" class="route both" d="M648 550V514"/>
+    <text class="phase" x="80" y="539">DURING A QUESTION</text>
+    <g id="article-tools" class="node" transform="translate(80 556)">
+      <rect width="596" height="76" rx="12"/>
+      <text class="name" x="14" y="31">search_articles · read_article_chunk</text>
+      <text class="detail" x="14" y="57">Returns passage text, source paths, and line ranges.</text>
+    </g>
+    <text id="embedding-note" class="detail" x="81" y="665">Embedding API supplies dense vectors at indexing and search.</text>
+  </g>
+
+  <g class="csv" aria-label="Structured CSV process">
+    <rect x="740" y="343" width="644" height="355" rx="20" fill="#e7f3ec" stroke="#9fcbbb"/>
+    <text class="section" x="764" y="386">Structured CSVs</text>
+    <text class="phase" x="1360" y="382" text-anchor="end">STARTUP</text>
+    <g class="node" transform="translate(764 410)">
+      <rect width="174" height="98" rx="12"/>
+      <text class="name" x="14" y="33">Source files</text>
+      <text class="detail" x="14" y="60">Local CSVs</text>
+      <text class="detail" x="14" y="81">and their headers</text>
+    </g>
+    <path class="route" d="M942 459H969"/>
+    <g class="node" transform="translate(975 410)">
+      <rect width="174" height="98" rx="12"/>
+      <text class="name" x="14" y="33">Import</text>
+      <text class="detail" x="14" y="60">Hash, parse, and</text>
+      <text class="detail" x="14" y="81">publish versions</text>
+    </g>
+    <path class="route" d="M1153 459H1180"/>
+    <g id="catalog" class="node" transform="translate(1186 410)">
+      <rect width="174" height="98" rx="12"/>
+      <text class="name" x="14" y="33">SQLite</text>
+      <text class="detail" x="14" y="60">Per-UID catalog</text>
+      <text class="detail" x="14" y="81">Rows, grants, bytes</text>
+    </g>
+    <path id="catalog-link" class="route both" d="M1332 550V514"/>
+    <text class="phase" x="764" y="539">DURING A QUESTION</text>
+    <g id="csv-tools" class="node" transform="translate(764 556)">
+      <rect width="596" height="76" rx="12"/>
+      <text class="name" x="14" y="31">search_csv · inspect_csv · query_csv</text>
+      <text class="detail" x="14" y="57">Find and inspect a dataset, then run a bounded read-only query.</text>
+    </g>
+    <text class="detail" x="765" y="665">CSV tools load when accessible data exists. Alias generation is optional.</text>
+  </g>
+
+  <g aria-label="Shared services">
+    <rect x="56" y="725" width="1328" height="58" rx="14" fill="#fff" stroke="#bac9d8"/>
+    <text class="detail" x="80" y="760"><tspan font-weight="700">Shared services</tspan><tspan dx="20">SQLite conversation history</tspan><tspan dx="28">·</tspan><tspan dx="28">Local JSONL logs</tspan><tspan dx="28">·</tspan><tspan dx="28">Optional Exa MCP and Langfuse tracing</tspan></text>
+  </g>
+
+  <g aria-label="Example turn controls">
+    <rect x="56" y="805" width="1328" height="62" rx="14" fill="#152941"/>
+    <g id="choose-articles" class="control" role="button" tabindex="0" aria-pressed="true">
+      <rect x="72" y="817" width="88" height="38" rx="8"/>
+      <text x="116" y="841" text-anchor="middle">Articles</text>
+    </g>
+    <g id="choose-csv" class="control" role="button" tabindex="0" aria-pressed="false">
+      <rect x="169" y="817" width="73" height="38" rx="8"/>
+      <text x="205.5" y="841" text-anchor="middle">CSVs</text>
+    </g>
+    <text id="stage" class="status" x="262" y="842" aria-live="polite">How does Contextual Retrieval use added chunk context?</text>
+    <g id="toggle" class="control" role="button" tabindex="0">
+      <rect x="1190" y="817" width="80" height="38" rx="8"/>
+      <text id="toggle-label" x="1230" y="841" text-anchor="middle">Play</text>
+    </g>
+    <g id="replay" class="control" role="button" tabindex="0">
+      <rect x="1280" y="817" width="88" height="38" rx="8"/>
+      <text x="1324" y="841" text-anchor="middle">Replay</text>
+    </g>
+  </g>
+
+  <script><![CDATA[
+    (() => {
+      const turns = {
+        articles: [
+          ["User asks how Contextual Retrieval uses added chunk context.", "terminal user-link agent"],
+          ["The model requests a focused search with search_articles.", "agent model-link model article-link article-tools"],
+          ["The tool embeds the query. Qdrant fuses dense and BM25 ranks.", "article-tools qdrant-link qdrant"],
+          ["Passages return to the model with the source path and lines.", "qdrant article-tools article-link agent model-link model"],
+          ["The cited answer explains that both dense and BM25 use the added context.", "model model-link agent user-link terminal"]
+        ],
+        csv: [
+          ["User asks for the total rainfall in Songkhla in the sample.", "terminal user-link agent"],
+          ["search_csv finds the rainfall sample and returns its version.", "agent model-link model csv-link csv-tools catalog-link catalog"],
+          ["inspect_csv identifies c2 as province and c4 as rainfall in mm.", "csv-tools catalog-link catalog"],
+          ["query_csv sums c4 and counts the records filtered to Songkhla.", "csv-tools catalog-link catalog"],
+          ["The model cites the version and filter for the 98.5 mm total.", "csv-link model model-link agent user-link terminal"]
+        ]
+      };
+
+      const get = id => document.getElementById(id);
+      const motion = matchMedia("(prefers-reduced-motion: reduce)");
+      let mode = "articles";
+      let step = -1;
+      let timer;
+
+      function pause() {
+        clearInterval(timer);
+        timer = undefined;
+        get("toggle-label").textContent = motion.matches ? "Next" : "Play";
+      }
+
+      function render(ids, message) {
+        document.querySelectorAll(".active").forEach(node => node.classList.remove("active"));
+        ids.split(" ").filter(Boolean).forEach(id => get(id).classList.add("active"));
+        get("stage").textContent = message;
+      }
+
+      function advance() {
+        step = (step + 1) % turns[mode].length;
+        const [message, ids] = turns[mode][step];
+        render(ids, message);
+        if (step === turns[mode].length - 1) pause();
+      }
+
+      function play() {
+        advance();
+        if (!motion.matches && step < turns[mode].length - 1) {
+          timer = setInterval(advance, 2300);
+          get("toggle-label").textContent = "Pause";
+        }
+      }
+
+      function choose(next) {
+        pause();
+        mode = next;
+        step = -1;
+        get("choose-articles").setAttribute("aria-pressed", String(mode === "articles"));
+        get("choose-csv").setAttribute("aria-pressed", String(mode === "csv"));
+        render("", mode === "articles"
+          ? "How does Contextual Retrieval use added chunk context?"
+          : "What was the total rainfall in Songkhla in the sample?");
+      }
+
+      function bind(id, action) {
+        const button = get(id);
+        button.addEventListener("click", action);
+        button.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            action();
+          }
+        });
+      }
+
+      bind("choose-articles", () => choose("articles"));
+      bind("choose-csv", () => choose("csv"));
+      bind("toggle", () => timer === undefined ? play() : pause());
+      bind("replay", () => {
+        pause();
+        step = -1;
+        play();
+      });
+      motion.addEventListener("change", pause);
+      pause();
+    })();
+  ]]></script>
+</svg>

@@ -3,9 +3,14 @@
 **Status** · Discussion draft
 
 The local pilot imports CSVs into a per-user SQLite catalog. The agent uses the
-catalog to find datasets and run typed queries. A separate recovery command can
-retrieve the exact CSV bytes for an authorized version. For production, the
-proposal is to keep the query model and use object storage for the originals.
+catalog to find accessible datasets, inspect their schemas, and run typed
+queries. A separate recovery command can retrieve the exact CSV bytes for an
+authorized version. The production proposal below covers object storage for
+the originals.
+
+[Open the presentation SVG](csv_workflow.svg)
+
+![CSV workflow from startup import to a cited rainfall total](csv_workflow.svg)
 
 Open the [interactive SVG walkthrough](csv_walkthrough.svg) as a standalone
 file in a browser. Use the **Ingestion** and **Retrieval** buttons to switch
@@ -41,6 +46,11 @@ exact source bytes. Reimporting identical bytes for that file reuses the stored
 version. For a new version, the catalog writes the snapshot, query table, and
 enrichment job and updates the current-version pointer in one transaction. An
 interrupted import rolls back that file's changes. [CLI startup](../../agent_with_tools/cli.py) · [Catalog publication](../../agent_with_tools/structured/catalog.py)
+
+Once the CLI finds at least one accessible dataset, it registers the CSV tools
+and adds their guidance to the shared system prompt. Optional alias generation
+runs in the background and only uses the filename and column metadata.
+[Agent and tool instructions](../../agent_with_tools/prompts.py) · [Enrichment worker](../../agent_with_tools/structured/enrichment.py)
 
 ## SQLite entity relationships
 
@@ -142,11 +152,20 @@ version, including after the source path is removed. [Catalog access and recover
    `v_4afbe92e7c65575b9d12e2f40e377efe`. The example UUID depends on the
    import's source root and principal. The agent supplies the UUID and the
    structured query. The backend selects the SQL table.
-4. For total rainfall in Songkhla, the agent sends
-   `{"select":["SUM(c4)"],"where":[{"column":"c2","op":"=","value":"สงขลา"}]}`.
-   The compiler binds the filter value. The result is **98.5 mm across six
-   sample records** and cites that version, its checksum, and the applied
-   filter. The first matching reading is record 3 of the CSV, with `c4 = 12.4`.
+4. For total rainfall in Songkhla, the agent sends the query below to
+   `query_csv` using the version returned by `search_csv`. The compiler binds
+   the filter value and includes the matching record count. The tool returns
+   `{"m1":"98.5","matched_records":6}` with the path, version, checksum, query,
+   and header labels in the citation. The answer is
+   **98.5 mm across six sample records**. The first matching reading is data
+   record 3 with `c4 = 12.4`.
+
+   ```json
+   {
+     "select": ["SUM(c4)"],
+     "where": [{"column": "c2", "op": "=", "value": "สงขลา"}]
+   }
+   ```
 
 [Version authorization](../../agent_with_tools/structured/catalog.py) · [SQL compilation](../../agent_with_tools/structured/query.py) · [Rainfall sample](../../structured_data/ตัวอย่างปริมาณฝนรายวัน.csv)
 
@@ -195,3 +214,5 @@ is needed. The backend holds the storage credentials and chooses the object.
 - Which storage service does production use, and how does it identify and retain exact object versions?
 - How long do past citations need to resolve to the original CSV? Do users also need to rerun SQL queries against those older versions?
 - Where should recovery be available? Options include a download action, an agent tool, and an operator command.
+
+[Runtime architecture](../runtime-architecture%20%28text%20based%20document%20only%29.svg) · [Article workflow](../articles/README.md)

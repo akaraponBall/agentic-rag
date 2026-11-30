@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="810" viewBox="0 0 1440 810"
+     role="img" aria-labelledby="title desc">
+  <title id="title">From article to cited answer</title>
+  <desc id="desc">How Agentic RAG indexes local text and retrieves passages with source lines. The upper row shows startup ingestion, the lower row shows the turn, and the bottom gives a worked example.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" orient="auto" refX="6" refY="3.5">
+      <path d="M0 0 7 3.5 0 7Z" fill="#1e5095"/>
+    </marker>
+    <style>
+      text{font-family:system-ui,'DejaVu Sans',sans-serif;fill:#16263d}
+      .heading{font-size:58px;font-weight:730;letter-spacing:-1.8px}
+      .subtitle{font-size:23px;fill:#42546a}
+      .phase{font-size:19px;font-weight:750;letter-spacing:1px;fill:#1e5095}
+      .card{fill:#fff;stroke:#aabfdf;stroke-width:1.2}
+      .name{font-size:24px;font-weight:720}
+      .detail{font-size:20px;fill:#384e64}
+      .tag{font:15px 'DejaVu Sans Mono',monospace;fill:#1e5095}
+      .edge{stroke:#1e5095;stroke-width:2;marker-end:url(#arrow)}
+      .demo-label{font-size:15px;letter-spacing:1px;font-weight:750;fill:#bcd7f0}
+      .demo-copy{font-size:21px;fill:white}
+      .citation{font-size:16px;fill:#c5d9ed}
+    </style>
+  </defs>
+  <rect width="1440" height="810" fill="#f4f7fb"/>
+  <text class="heading" x="60" y="92">From article to cited answer</text>
+  <text class="subtitle" x="62" y="131">How Agentic RAG indexes local text and retrieves passages with source lines.</text>
+  <g aria-label="Startup ingestion">
+    <text class="phase" x="62" y="190">Startup ingestion</text>
+    <g transform="translate(60 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Read articles</text>
+      <text class="detail" x="18" y="72">Scan nonempty UTF-8<tspan x="18" dy="25">Markdown and text files.</tspan></text>
+      <text class="tag" x="25" y="139">articles/</text>
+    </g>
+    <line class="edge" x1="366" y1="288" x2="392" y2="288"/>
+    <g transform="translate(400 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Split into passages</text>
+      <text class="detail" x="18" y="72">Keep offsets, line ranges,<tspan x="18" dy="25">IDs, and revisions.</tspan></text>
+      <text class="tag" x="25" y="139">1,000 chars · 200 overlap</text>
+    </g>
+    <line class="edge" x1="706" y1="288" x2="732" y2="288"/>
+    <g transform="translate(740 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Build both vectors</text>
+      <text class="detail" x="18" y="72">Embed the original text.<tspan x="18" dy="25">Build English–Thai BM25.</tspan></text>
+      <text class="tag" x="25" y="139">Dense + sparse</text>
+    </g>
+    <line class="edge" x1="1046" y1="288" x2="1072" y2="288"/>
+    <g transform="translate(1080 208)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Publish the index</text>
+      <text class="detail" x="18" y="72">Verify the new collection.<tspan x="18" dy="25">Reuse if unchanged.</tspan></text>
+      <text class="tag" x="25" y="139">Qdrant + index.json</text>
+    </g>
+  </g>
+  <g aria-label="During a question">
+    <text class="phase" x="62" y="407">During a question</text>
+    <g transform="translate(60 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Focus the search</text>
+      <text class="detail" x="18" y="72">Turn the question into<tspan x="18" dy="25">a focused retrieval query.</tspan></text>
+      <text class="tag" x="25" y="139">search_articles</text>
+    </g>
+    <line class="edge" x1="366" y1="505" x2="392" y2="505"/>
+    <g transform="translate(400 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Rank passages</text>
+      <text class="detail" x="18" y="72">Qdrant fuses dense and<tspan x="18" dy="25">BM25 ranks with RRF.</tspan></text>
+      <text class="tag" x="25" y="139">BM25 fallback on timeouts</text>
+    </g>
+    <line class="edge" x1="706" y1="505" x2="732" y2="505"/>
+    <g transform="translate(740 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Get more context</text>
+      <text class="detail" x="18" y="72">Read nearby passages<tspan x="18" dy="25">when more context helps.</tspan></text>
+      <text class="tag" x="25" y="139">read_article_chunk</text>
+    </g>
+    <line class="edge" x1="1046" y1="505" x2="1072" y2="505"/>
+    <g transform="translate(1080 425)">
+      <rect class="card" width="300" height="160" rx="18"/>
+      <rect x="17" y="120" width="266" height="27" rx="6" fill="#e2edff"/>
+      <text class="name" x="18" y="37">Cite the evidence</text>
+      <text class="detail" x="18" y="72">Use the retrieved passage<tspan x="18" dy="25">and its original line range.</tspan></text>
+      <text class="tag" x="25" y="139">Source path + lines</text>
+    </g>
+  </g>
+  <g aria-label="Worked example">
+    <rect x="60" y="626" width="1320" height="144" rx="20" fill="#152941"/>
+    <path d="M692 649V746" stroke="#587088"/>
+    <text class="demo-label" x="84" y="658">EXAMPLE QUESTION</text>
+    <text class="demo-copy" x="84" y="692">What does Contextual Retrieval add to each chunk,<tspan x="84" dy="27">and which indexes use it?</tspan></text>
+    <text class="demo-label" x="718" y="658">ANSWER WITH EVIDENCE</text>
+    <text class="demo-copy" x="718" y="685">It adds LLM-generated context. Both dense embeddings<tspan x="718" dy="25">and sparse BM25 use the added context.</tspan></text>
+    <text class="citation" x="718" y="740">contextual-retrieval-2024.md · lines 37–45</text>
+  </g>
+</svg>
