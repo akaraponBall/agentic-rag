@@ -135,10 +135,12 @@ described in the [runbook](STATUS.md#local-state).
   and current version publish in one SQLite transaction. Interrupted imports
   roll back. Removed paths leave discovery, and authorized retained versions
   can be recovered with the [catalog commands](STATUS.md#inspect-and-recover-csv-data).
-- **Access.** The operating system UID supplies the principal. Search,
+- **Access.** The operating system UID supplies the principal. Windows has
+  no UID, so the account login name supplies it as `user-<login>`. Search,
   inspection, query execution, and original download require catalog access.
   Re-importing an existing path preserves revocation. These application checks
-  assume a private state directory and a trusted local operator.
+  assume a private state directory and a trusted local operator. Windows
+  ignores the `0o700` directory mode, so keep the state directory private there.
 - **Query execution.** A structured request resolves to one authorized version.
   The only required query field is `select`. For example, `["c2", "AVG(c4)"]`
   groups the average of `c4` by `c2`. The compiler accepts column IDs, `COUNT`,

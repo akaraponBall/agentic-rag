@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import json
 import logging
-import os
 import shutil
 import tempfile
 from collections import defaultdict
@@ -20,7 +19,12 @@ from agent_with_tools.config import Settings
 from agent_with_tools.model import ModelCaller
 from agent_with_tools.observability import Observability
 from agent_with_tools.prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
-from agent_with_tools.structured.catalog import REVISION, Catalog, scan
+from agent_with_tools.structured.catalog import (
+    REVISION,
+    Catalog,
+    local_principal,
+    scan,
+)
 from agent_with_tools.structured.enrichment import enrich
 from agent_with_tools.structured.tools import TOOLS
 
@@ -67,7 +71,7 @@ CASES = [
 async def run(root, baseline_only):
     settings = Settings.load()
     logger = logging.getLogger("csv_pilot")
-    catalog = Catalog(root, f"uid-{os.getuid()}", root.parent / "catalog.sqlite3")
+    catalog = Catalog(root, local_principal(), root.parent / "catalog.sqlite3")
     started = perf_counter()
     catalog.prepare(scan(root), logger)
     print(

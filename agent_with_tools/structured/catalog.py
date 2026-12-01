@@ -33,6 +33,12 @@ def table(version):
     return "v_" + uuid.UUID(str(version)).hex
 
 
+def local_principal() -> str:
+    # Windows has no POSIX UID; its account name (from the OS, not env vars) stands in.
+    getuid = getattr(os, "getuid", None)
+    return f"uid-{getuid()}" if getuid else f"user-{os.getlogin()}"
+
+
 def catalog_path(state: Path, principal: str) -> Path:
     return state / "structured" / principal / "catalog.sqlite3"
 

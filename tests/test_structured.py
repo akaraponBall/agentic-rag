@@ -12,7 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from agent_with_tools.structured.catalog import Catalog, scan
+from agent_with_tools.structured import catalog as catalog_module
+from agent_with_tools.structured.catalog import Catalog, local_principal, scan
 from agent_with_tools.structured.enrichment import enrich, validate_terms
 from agent_with_tools.structured.parser import Records
 from agent_with_tools.structured.query import Query, execute
@@ -58,6 +59,17 @@ class ParsingTests(unittest.TestCase):
                 ),
                 [{"id": "c1"}],
             )
+
+
+class PrincipalTests(unittest.TestCase):
+    def test_uid_where_available_and_login_name_otherwise(self):
+        with patch.object(catalog_module.os, "getuid", return_value=1000, create=True):
+            self.assertEqual(local_principal(), "uid-1000")
+        with (
+            patch.object(catalog_module.os, "getuid", None, create=True),
+            patch.object(catalog_module.os, "getlogin", return_value="alice"),
+        ):
+            self.assertEqual(local_principal(), "user-alice")
 
 
 class CatalogTests(unittest.TestCase):
@@ -437,7 +449,7 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(result["citation"]["version"], version)
         logs = list(settings.state.rglob("*.jsonl"))
         self.assertEqual(len(logs), 1)
-        self.assertIn(f"uid-{os.getuid()}", logs[0].parts)
+        self.assertIn(local_principal(), logs[0].parts)
         self.assertEqual(logs[0].read_text().count('"event": "langfuse_trace"'), 3)
         csv_results = [
             event["data"]

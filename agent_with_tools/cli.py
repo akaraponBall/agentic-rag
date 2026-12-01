@@ -29,7 +29,7 @@ from .mcp_connections import connect_mcp_servers
 from .model import ModelCaller
 from .observability import Observability
 from .prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
-from .structured.catalog import Catalog, catalog_path, scan
+from .structured.catalog import Catalog, catalog_path, local_principal, scan
 from .structured.enrichment import csv_worker
 from .structured.tools import TOOLS as CSV_TOOLS
 from .terminal import HELP, Terminal
@@ -294,7 +294,7 @@ async def run(args):
         os.getenv("RAG_CSV_DIR", settings.articles.parent / "structured_data")
     ).resolve()
     paths = scan(csv_root)
-    principal = f"uid-{os.getuid()}"
+    principal = local_principal()
     csv_path = catalog_path(settings.state, principal)
     csv_catalog = Catalog(csv_root, principal, csv_path) if paths else None
     local_state = csv_path.parent if paths else settings.state

@@ -24,6 +24,8 @@ def atomic_json(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(path)
+    if os.name == "nt":
+        return  # Windows cannot open a directory to fsync it; the replace is the commit.
     descriptor = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(descriptor)

@@ -129,6 +129,8 @@ Change `RAG_STATE_DIR` to use a separate state directory. The default is
 | `structured/uid-<uid>/conversations.sqlite3` and `structured/uid-<uid>/logs/` | History and logs for sessions that scan CSVs. |
 | `models/` | Cached BM25 resources. |
 
+On Windows, `structured/user-<login>/` replaces `structured/uid-<uid>/`.
+
 The conversation ID defaults to the OS username, and `--session-id` selects a
 different ID. JSONL appends to
 `conversation-<safe-session-id>-<id-hash>.jsonl` across restarts even when the
@@ -145,6 +147,8 @@ state directory if it differs from `.rag/`.
 ```bash
 sqlite3 -readonly ".rag/structured/uid-$(id -u)/catalog.sqlite3"
 ```
+
+On Windows, open `.rag/structured/user-<login>/catalog.sqlite3` instead.
 
 ```sql
 SELECT f.path, v.id AS version, v.row_count, v.columns AS column_metadata
