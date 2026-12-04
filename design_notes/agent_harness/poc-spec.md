@@ -181,7 +181,7 @@ behaviours:
 Each ticket is resolved by merging into `poc/agent-harness` and ticking its box here.
 
 - [x] **T1: Plugin seam.** Loader, manifests, `Loaded`/`app`, the `SimpleNamespace` `AgentContext`, the `articles` and `csv` plugins owning their startup and shutdown, plugin scopes as the session key, `--ingest-only`, and the `writes` flag applied as `needs_approval`. Also the shared fake model server and the plugin test. Update the two existing tests that patch `cli.ingest_articles`. Blocked by: none.
-- [ ] **T2: Run state and trimming in `run_turn`.** Accept a question string or a run state. Add the trimmer to the run config. Add the trimming test. Blocked by: T1, which owns the shared fake server.
-- [ ] **T3: Approval gate and `notes` plugin.** The `notes` plugin, the interruption loop in the CLI, the timeout and rollback rules, no duplicate session items, and the approval test. Blocked by: T1, T2.
+- [x] **T2: Run state and trimming in `run_turn`.** Accept a question string or a run state. Add the trimmer to the run config. Add the trimming test. Blocked by: T1, which owns the shared fake server.
+- [x] **T3: Approval gate and `notes` plugin.** The `notes` plugin, the interruption loop in the CLI, the timeout and rollback rules, no duplicate session items, and the approval test. Blocked by: T1, T2.
 - [ ] **T4: Background jobs.** The jobs module, `start_background_job`, `/job` and `/jobs`, `patch_stdout` notification, the Windows stdin thread fallback, and the job test. Blocked by: T3, because both edit the CLI turn loop.
 - [ ] **T5: Live run and POC notes.** Four scenarios against the Qwen endpoint and `poc.md` with outcomes and gaps. Blocked by: T4.
