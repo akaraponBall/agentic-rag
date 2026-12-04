@@ -1,0 +1,9 @@
+name = "articles"
+kind = "tool"
+entry = "agent_with_tools.plugins.articles:plugin"
+
+[tools.search_articles]
+writes = false
+
+[tools.read_article_chunk]
+writes = false

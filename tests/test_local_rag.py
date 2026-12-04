@@ -29,12 +29,17 @@ from openai import APITimeoutError, AuthenticationError, BadRequestError
 
 from agent_with_tools import cli
 from agent_with_tools.articles.store import KnowledgeStore, chunk_text
-from agent_with_tools.articles.tools import read_article_chunk, search_articles
+from agent_with_tools.articles.tools import (
+    ingest_articles,
+    read_article_chunk,
+    search_articles,
+)
 from agent_with_tools.cli import tool_payload
 from agent_with_tools.config import ROOT, Settings
 from agent_with_tools.context import AgentContext
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.mcp_connections import connect_mcp_servers
+from agent_with_tools.plugins import articles as articles_plugin
 
 CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 
@@ -78,7 +83,7 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
             )
             with (
                 patch.object(cli.Settings, "load", return_value=settings),
-                patch.object(cli, "KnowledgeStore", return_value=store),
+                patch.object(articles_plugin, "KnowledgeStore", return_value=store),
                 patch.object(cli, "Terminal", return_value=terminal),
                 patch.object(cli, "Observability", return_value=observability),
                 patch.object(cli, "connect_mcp_servers", return_value=servers),
@@ -87,7 +92,7 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(cli, "ModelCaller"),
                 patch.object(cli, "Agent") as agent_factory,
                 patch.object(
-                    cli.ingest_articles,
+                    ingest_articles,
                     "on_invoke_tool",
                     AsyncMock(return_value=manifest),
                 ),

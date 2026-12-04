@@ -15,6 +15,12 @@ from .parser import Records
 REVISION = "bilingual-v1"
 
 
+def csv_root(settings) -> Path:
+    return Path(
+        os.getenv("RAG_CSV_DIR", settings.articles.parent / "structured_data")
+    ).resolve()
+
+
 def scan(root):
     if not root.exists():
         return []

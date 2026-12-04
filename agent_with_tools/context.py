@@ -1,12 +1,7 @@
 """Shared application context for conversational tools."""
 
-from dataclasses import dataclass
-
-from .articles.store import KnowledgeStore
-from .structured.catalog import Catalog
+from types import SimpleNamespace
 
 
-@dataclass
-class AgentContext:
-    articles: KnowledgeStore
-    csv: Catalog | None = None
+class AgentContext(SimpleNamespace):
+    """Each plugin's resource is an attribute named after the plugin."""

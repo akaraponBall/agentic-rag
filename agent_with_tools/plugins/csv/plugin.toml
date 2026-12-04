@@ -1,0 +1,12 @@
+name = "csv"
+kind = "tool"
+entry = "agent_with_tools.plugins.csv:plugin"
+
+[tools.search_csv]
+writes = false
+
+[tools.inspect_csv]
+writes = false
+
+[tools.query_csv]
+writes = false

@@ -280,6 +280,8 @@ class CatalogTests(unittest.TestCase):
         )
 
         from agent_with_tools import cli
+        from agent_with_tools.articles.tools import ingest_articles
+        from agent_with_tools.plugins import articles as articles_plugin
 
         questions = [
             "Which Bangkok station recorded the highest 24-hour rainfall on 1 November 2026?",
@@ -412,10 +414,12 @@ class CatalogTests(unittest.TestCase):
             patch.object(cli.Settings, "load", return_value=settings),
             patch.object(cli, "Terminal", return_value=terminal),
             patch.object(
-                cli, "KnowledgeStore", return_value=SimpleNamespace(close=AsyncMock())
+                articles_plugin,
+                "KnowledgeStore",
+                return_value=SimpleNamespace(close=AsyncMock()),
             ),
             patch.object(
-                cli.ingest_articles,
+                ingest_articles,
                 "on_invoke_tool",
                 AsyncMock(return_value={"fingerprint": "fixture"}),
             ),
