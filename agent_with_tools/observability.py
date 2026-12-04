@@ -4,7 +4,14 @@ import asyncio
 import os
 from contextlib import contextmanager
 
-from agents import RunConfig, Runner, set_trace_processors, set_tracing_disabled
+from agents import (
+    RunConfig,
+    Runner,
+    RunState,
+    set_trace_processors,
+    set_tracing_disabled,
+)
+from agents.extensions import ToolOutputTrimmer
 
 
 def redact_value(value, secrets):
@@ -139,16 +146,21 @@ class Observability:
                 observation.update(level="ERROR", status_message=type(error).__name__)
                 raise
 
-    async def run_turn(self, agent, question, *, session_id, **kwargs):
+    async def run_turn(
+        self, agent, question, *, session_id, state: RunState | None = None, **kwargs
+    ):
+        """Run `question`, or resume `state`; the trace input stays the question."""
         with self.turn(question, session_id, agent.name) as observation:
             result = await Runner.run(
                 agent,
-                question,
+                question if state is None else state,
                 run_config=RunConfig(
                     tracing_disabled=not self.enabled,
                     trace_include_sensitive_data=True,
                     workflow_name="AI assistant workflow",
                     group_id=session_id,
+                    # Model input only; the session keeps full tool outputs.
+                    call_model_input_filter=ToolOutputTrimmer(recent_turns=2),
                 ),
                 **kwargs,
             )

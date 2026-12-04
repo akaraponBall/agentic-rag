@@ -1,11 +1,14 @@
 """Harness behaviour through the real CLI process and a fake model server."""
 
+import json
 import shutil
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
-from fake_model import ROOT, FakeModel, cli_env, run_cli
+from fake_model import ROOT, FakeModel, ToolCall, cli_env, run_cli
 
 from agent_with_tools.prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
 from agent_with_tools.structured.catalog import local_principal
@@ -83,6 +86,54 @@ class PluginTests(unittest.TestCase):
         self.assertFalse(any(p.endswith("/responses") for p, _ in self.model.requests))
         self.assertTrue((self.root / "state/index.json").exists())
         self.assertTrue((self.private_state / "catalog.sqlite3").exists())
+
+
+def stored_items(state):
+    """Conversation items exactly as the SQLite session stored them."""
+    with closing(sqlite3.connect(state / "conversations.sqlite3")) as db:
+        rows = db.execute("SELECT message_data FROM agent_messages ORDER BY id")
+        return [json.loads(data) for (data,) in rows]
+
+
+class TrimmingTests(unittest.TestCase):
+    def test_old_tool_outputs_are_trimmed_in_model_input_only(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "articles").mkdir()
+        # One long chunk, so every search returns an output above the trim limit.
+        (root / "articles/lantern.md").write_text("ZXQ9917 violet lantern. " * 35)
+
+        def route(body):
+            last = body["messages"][-1]
+            if last["role"] == "user":
+                return ToolCall("search_articles", {"query": last["content"]})
+            return "ok"
+
+        with FakeModel(route) as model:
+            result = run_cli(cli_env(model.url, root), "one\ntwo\nthree\n/exit\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            outputs = [
+                m["content"]
+                for m in model.chats()[-1]["messages"]
+                if m["role"] == "tool"
+            ]
+        self.assertEqual(len(outputs), 3)
+        # Outputs older than the last two user turns become a preview.
+        self.assertTrue(outputs[0].startswith("[Trimmed: search_articles output"))
+        for recent in outputs[1:]:
+            self.assertIn("ZXQ9917 violet lantern", recent)
+            self.assertNotIn("[Trimmed", recent)
+            self.assertGreater(len(recent), len(outputs[0]))
+        # The stored conversation keeps every output in full.
+        stored = [
+            item["output"]
+            for item in stored_items(root / "state")
+            if item.get("type") == "function_call_output"
+        ]
+        self.assertEqual(stored[1:], outputs[1:])
+        self.assertIn("ZXQ9917 violet lantern", stored[0])
+        self.assertNotIn("[Trimmed", stored[0])
 
 
 if __name__ == "__main__":
