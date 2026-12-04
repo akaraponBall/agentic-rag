@@ -41,8 +41,12 @@ async def load_plugins(app, stack: AsyncExitStack) -> dict[str, Loaded]:
         if loaded is None:
             continue
         flags = manifest.get("tools", {})
+        writes = {tool for tool, flag in flags.items() if flag.get("writes", False)}
+        # A misspelled writing tool would otherwise run without approval.
+        if missing := writes - {tool.name for tool in loaded.tools}:
+            raise ValueError(f"{path}: writes = true for unknown tools {missing}")
         for tool in loaded.tools:
-            if not flags.get(tool.name, {}).get("writes", False):
+            if tool.name not in writes:
                 continue
             if not isinstance(tool, FunctionTool):
                 raise TypeError(f"{path}: only function tools can be marked writes")
