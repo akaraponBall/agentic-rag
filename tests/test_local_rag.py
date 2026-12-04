@@ -46,7 +46,7 @@ CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 
 class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_passage_tools_are_registered_for_articles(self):
-        expected = {"search_articles", "read_article_chunk"}
+        expected = {"search_articles", "read_article_chunk", "save_note"}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             settings = Settings(
@@ -67,7 +67,11 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
             session = MagicMock()
             session.get_items = AsyncMock(return_value=[])
             observability = SimpleNamespace(
-                run_turn=AsyncMock(return_value=SimpleNamespace(final_output="answer")),
+                run_turn=AsyncMock(
+                    return_value=SimpleNamespace(
+                        final_output="answer", interruptions=[]
+                    )
+                ),
                 close=AsyncMock(),
             )
             servers = MagicMock()
@@ -555,7 +559,8 @@ class CliIntegrationTests(unittest.TestCase):
                     all(body["reasoning"] == {"effort": "low"} for body in responses)
                 )
                 self.assertEqual(
-                    set(tool_names), {"search_articles", "read_article_chunk"}
+                    set(tool_names),
+                    {"search_articles", "read_article_chunk", "save_note"},
                 )
                 manifest = json.loads((root / "state/index.json").read_text())
                 session = SQLiteSession(

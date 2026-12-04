@@ -22,6 +22,7 @@ from agents.exceptions import ModelBehaviorError
 from agents.tool_context import ToolContext
 from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
+from rich.text import Text
 
 from .articles.tools import read_article_chunk, search_articles
 from .config import Settings
@@ -456,21 +457,43 @@ async def run(args):
                         },
                     },
                 )
-                turn_timeout = asyncio.timeout(settings.timeout)
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + settings.timeout
+                turn_timeout = asyncio.timeout_at(deadline)
                 status = "failed"
                 duration = None
+                state = None
                 try:
-                    with terminal.turn_activity():
-                        async with turn_timeout:
-                            result = await observability.run_turn(
-                                agent,
-                                question,
-                                context=context,
-                                session=session,
-                                hooks=diagnostics,
-                                max_turns=settings.max_turns,
-                                session_id=session_key,
-                            )
+                    async with turn_timeout:
+                        while True:
+                            with terminal.turn_activity():
+                                result = await observability.run_turn(
+                                    agent,
+                                    question,
+                                    state=state,
+                                    context=context,
+                                    session=session,
+                                    hooks=diagnostics,
+                                    max_turns=settings.max_turns,
+                                    session_id=session_key,
+                                )
+                            if not result.interruptions:
+                                break
+                            state = result.to_state()
+                            # The user's decision time is outside the turn budget.
+                            paused = loop.time()
+                            turn_timeout.reschedule(None)
+                            for item in result.interruptions:
+                                terminal.output.print(
+                                    Text(f"Approve {item.name} {item.arguments}? [y/n]")
+                                )
+                                answer = await terminal.ask(terminal_input)
+                                if answer.strip().lower() in {"y", "yes"}:
+                                    state.approve(item)
+                                else:
+                                    state.reject(item)
+                            deadline += loop.time() - paused
+                            turn_timeout.reschedule(deadline)
                     duration = perf_counter() - submitted_at
                     status = "completed"
                     logger.info(

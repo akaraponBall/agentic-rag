@@ -4,17 +4,23 @@ import json
 import shutil
 import sqlite3
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
 
-from fake_model import ROOT, FakeModel, ToolCall, cli_env, run_cli
+from fake_model import ROOT, FakeModel, ToolCall, cli_env, run_cli, start_cli
 
-from agent_with_tools.prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
+from agent_with_tools.prompts import (
+    CSV_INSTRUCTIONS,
+    INSTRUCTIONS,
+    NOTES_INSTRUCTIONS,
+)
 from agent_with_tools.structured.catalog import local_principal
 
 FIXTURES = ROOT / "evaluations/structured/fixtures"
 ARTICLE_TOOLS = {"search_articles", "read_article_chunk"}
+NOTES_TOOLS = {"save_note"}
 CSV_TOOLS = {"search_csv", "inspect_csv", "query_csv"}
 
 
@@ -44,11 +50,14 @@ class PluginTests(unittest.TestCase):
         request = self.ask("Hello")
         self.assertEqual(
             {tool["function"]["name"] for tool in request["tools"]},
-            ARTICLE_TOOLS | CSV_TOOLS,
+            ARTICLE_TOOLS | CSV_TOOLS | NOTES_TOOLS,
         )
         self.assertEqual(
             request["messages"][0],
-            {"role": "system", "content": INSTRUCTIONS + CSV_INSTRUCTIONS},
+            {
+                "role": "system",
+                "content": INSTRUCTIONS + CSV_INSTRUCTIONS + NOTES_INSTRUCTIONS,
+            },
         )
         # With CSV data, local state is principal-scoped, as before plugins.
         self.assertTrue((self.private_state / "conversations.sqlite3").exists())
@@ -58,10 +67,12 @@ class PluginTests(unittest.TestCase):
     def test_without_csv_files_no_csv_tools_or_instructions(self):
         request = self.ask("Hello")
         self.assertEqual(
-            {tool["function"]["name"] for tool in request["tools"]}, ARTICLE_TOOLS
+            {tool["function"]["name"] for tool in request["tools"]},
+            ARTICLE_TOOLS | NOTES_TOOLS,
         )
         self.assertEqual(
-            request["messages"][0], {"role": "system", "content": INSTRUCTIONS}
+            request["messages"][0],
+            {"role": "system", "content": INSTRUCTIONS + NOTES_INSTRUCTIONS},
         )
         self.assertTrue((self.root / "state/conversations.sqlite3").exists())
         self.assertFalse(self.private_state.exists())
@@ -93,6 +104,82 @@ def stored_items(state):
     with closing(sqlite3.connect(state / "conversations.sqlite3")) as db:
         rows = db.execute("SELECT message_data FROM agent_messages ORDER BY id")
         return [json.loads(data) for (data,) in rows]
+
+
+class ApprovalTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "articles").mkdir()
+        (self.root / "articles/launch.md").write_text("ZXQ9917 means violet lantern.")
+        self.notes = self.root / "state/notes.md"
+        self.after_tool = "ok"
+
+        def route(body):
+            if body["messages"][-1]["role"] == "user":
+                return ToolCall("save_note", {"text": "ZXQ9917 is violet"})
+            return self.after_tool
+
+        self.model = FakeModel(route).__enter__()
+        self.addCleanup(self.model.__exit__)
+
+    def save_note(self, answer):
+        result = run_cli(
+            cli_env(self.model.url, self.root), f"Save a note\n{answer}\n/exit\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('save_note {"text": "ZXQ9917 is violet"}', result.stdout)
+        self.assertIn("[Assistant]\nok", result.stdout, result.stdout + result.stderr)
+        # Each item once, even though the turn paused and resumed.
+        self.assertEqual(
+            [
+                (i.get("type", "message"), i.get("role"))
+                for i in stored_items(self.root / "state")
+            ],
+            [
+                ("message", "user"),
+                ("function_call", None),
+                ("function_call_output", None),
+                ("message", "assistant"),
+            ],
+        )
+        return [
+            m["content"]
+            for m in self.model.chats()[-1]["messages"]
+            if m["role"] == "tool"
+        ]
+
+    def test_rejected_write_leaves_notes_untouched_and_tells_the_model(self):
+        self.assertEqual(self.save_note("n"), ["Tool execution was not approved."])
+        self.assertFalse(self.notes.exists())
+
+    def test_approved_write_appends_the_note(self):
+        self.notes.parent.mkdir()
+        self.notes.write_text("earlier\n")
+        [output] = self.save_note("y")
+        self.assertNotIn("not approved", output)
+        self.assertEqual(self.notes.read_text(), "earlier\nZXQ9917 is violet\n")
+
+    def test_failure_after_resume_rolls_back_the_whole_turn(self):
+        self.after_tool = ToolCall("missing_tool", {})
+        result = run_cli(cli_env(self.model.url, self.root), "Save a note\ny\n/exit\n")
+        self.assertIn("Failed turn removed from memory", result.stdout + result.stderr)
+        self.assertEqual(stored_items(self.root / "state"), [])
+
+    def test_time_spent_deciding_is_outside_the_turn_timeout(self):
+        child = start_cli(cli_env(self.model.url, self.root, TURN_TIMEOUT="3"))
+        self.addCleanup(child.kill)
+        child.stdin.write("Save a note\n")
+        child.stdin.flush()
+        waited = time.monotonic() + 60
+        while not self.model.chats():
+            self.assertLess(time.monotonic(), waited, "no model request")
+            time.sleep(0.1)
+        time.sleep(4)  # the approval prompt stays open longer than TURN_TIMEOUT
+        stdout, stderr = child.communicate("y\n/exit\n", timeout=60)
+        self.assertIn("[Assistant]\nok", stdout, stdout + stderr)
+        self.assertEqual(self.notes.read_text(), "ZXQ9917 is violet\n")
 
 
 class TrimmingTests(unittest.TestCase):

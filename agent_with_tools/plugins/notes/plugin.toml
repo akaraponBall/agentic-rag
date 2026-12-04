@@ -1,0 +1,6 @@
+name = "notes"
+kind = "tool"
+entry = "agent_with_tools.plugins.notes:plugin"
+
+[tools.save_note]
+writes = true

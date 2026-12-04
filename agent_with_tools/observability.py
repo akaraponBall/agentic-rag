@@ -164,7 +164,8 @@ class Observability:
                 ),
                 **kwargs,
             )
-            if observation is not None:
+            # An interrupted result has no final output yet.
+            if observation is not None and not result.interruptions:
                 observation.update(output=str(result.final_output))
             return result
 

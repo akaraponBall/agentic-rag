@@ -151,9 +151,26 @@ def cli_env(model_url, root, **overrides):
     return env | overrides
 
 
+def cli_command(session_id, *args):
+    return [sys.executable, "-m", "agent_with_tools", "--session-id", session_id, *args]
+
+
+def start_cli(env, *args, session_id="test-user"):
+    """A CLI child whose stdin stays open; finish it with `communicate`."""
+    return subprocess.Popen(
+        cli_command(session_id, *args),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        cwd=ROOT,
+    )
+
+
 def run_cli(env, stdin="", *args, session_id="test-user"):
     return subprocess.run(
-        [sys.executable, "-m", "agent_with_tools", "--session-id", session_id, *args],
+        cli_command(session_id, *args),
         check=False,
         input=stdin,
         text=True,

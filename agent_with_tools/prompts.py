@@ -141,6 +141,11 @@ Optional sort uses by (selected column or m1, m2, etc.) and mode
 (asc, desc, highest, lowest). Highest and lowest keep ties. Limit defaults
 to 100. Returns cited rows, with source_record for individual records."""
 
+NOTES_INSTRUCTIONS = """
+Use save_note only when the user asks to save a note; the user approves each save."""
+
+SAVE_NOTE_DESCRIPTION = "Append one note, as plain text, to the user's notes file."
+
 QUERY_CSV_SELECT_DESCRIPTION = (
     "Column IDs and aggregates such as c2, AVG(c4), COUNT(*). "
     "Plain columns group aggregate results."
