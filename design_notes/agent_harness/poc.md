@@ -1,0 +1,145 @@
+# Agent harness POC: results
+
+This note records what the proof of concept in [poc-spec.md](poc-spec.md)
+showed, both in automated tests and in live runs against the self-hosted
+`qwen3.6-35B` endpoint on 2026-12-08. It ends with the gaps to close before
+any of this becomes product code.
+
+## Verdict
+
+| Concept | Automated tests | Live on Qwen |
+| --- | --- | --- |
+| Plugin seam | Pass | Works |
+| Approval gate | Pass | Works for writes; the model misreports a rejection |
+| Background job (orchestrator + parallel sub-agents) | Pass | Works end to end at an 8000-token budget; fails at 3000; CSV subtasks returned nothing |
+| Context trimming | Pass | Not observable from the console; covered by the test only |
+
+All four ideas run on our code and our model. The plugin seam and the
+approval gate are sound. Two problems need work before jobs are usable:
+Qwen's output budget and the CSV sub-agents. The rejection wording also
+needs fixing.
+
+## What was built
+
+Branch `poc/agent-harness`, built on top of `agent_with_tools`:
+
+- **Plugins.** Each plugin is a folder holding a `plugin.toml` manifest and a
+  `plugin(app)` async context manager. The `articles` and `csv` plugins own
+  their own ingestion, preparation, background worker and shutdown. The new
+  `notes` plugin holds `save_note`. The CLI no longer imports article or CSV
+  setup code.
+- **Approval.** When a manifest marks a tool `writes = true`, the tool pauses
+  the turn. The CLI prints the tool and its arguments, asks `y/n`, and
+  resumes the same run state in the same session.
+- **Jobs.** The main agent's `start_background_job` tool works in four steps:
+  1. A planner returns up to three subtasks as structured output.
+  2. Read-only sub-agents run those subtasks concurrently.
+  3. A synthesis step combines their findings.
+  4. The CLI prints `✓ job <id> done`; the user reads the result with
+     `/job <id>` and lists jobs with `/jobs`.
+- **Trimming.** Every turn uses `ToolOutputTrimmer(recent_turns=2)`. It
+  shortens only what the model sees; the conversation is still stored in
+  full.
+
+## Automated tests
+
+`tests/test_harness.py` has 10 tests. Each one starts the real CLI as a
+subprocess and points it at a fake model server that speaks the OpenAI API.
+Each test was shown to fail when the behaviour it checks was deliberately
+broken.
+
+On Windows with `PYTHONUTF8=1`, the full suite runs 77 tests. Five fail, and
+all five failed before this work too: Qdrant file locks, `select` on a pipe,
+and a CRLF expectation. Ruff and ty report nothing new.
+
+The tests confirmed one SDK behaviour worth knowing: with
+`openai-agents` 0.24.0, resuming a run state with a SQLite session stores
+each item once.
+
+## Live runs
+
+Setup for both runs:
+
+- Real CLI with stdin piped in.
+- A temporary state directory.
+- Only the `sample_*.csv` files, so the training-system accounts CSV, which
+  holds passwords, was never indexed or sent to the model.
+- 17 articles. Ingestion at start-up took 45–49 s.
+
+**Run 1, `OUTPUT_TOKENS_PER_TURN=3000`**
+
+| Step | Result | Time |
+| --- | --- | --- |
+| Article question | Cited answer drawn from three articles | 25 s |
+| CSV question | Correct: 12 rows, 3 typed columns | 9 s |
+| `save_note`, answered `n` | Notes file not written. **The model then replied "Note saved."** | 8 s |
+| `save_note`, answered `y` | Text appended to `notes.md` | 5 s |
+| Background job | Started in 5 s. The planner and the article sub-agent ran. The job failed after 75 s with `ModelBehaviorError: ... reason='max_output_tokens'` from the Responses API | — |
+
+**Run 2, job only, `OUTPUT_TOKENS_PER_TURN=8000`**
+
+- The main turn started the job in 5 s and the chat stayed usable.
+- The job finished in 70 s.
+- `/jobs` and `/job 1` showed the synthesis.
+- The article subtask found and summarised three agent articles.
+- Both CSV subtasks failed:
+  - Bike rentals reported "no results".
+  - Library loans ran out of turns.
+- The synthesis said honestly that both CSV sources were unavailable.
+
+## Findings
+
+1. **Qwen needs more than 3000 output tokens for job agents.** Synthesis over
+   three sets of findings, plus Qwen's reasoning, exceeded 3000 tokens. 8000
+   was enough. A minimum of 3000 is not enough for this model. Either raise
+   the job budget or cap reasoning effort for job agents, and measure which
+   costs less.
+2. **The rejection text from SDK 0.24.0 does not stop Qwen from claiming
+   success.** The write was blocked, which is the safety property. But the
+   user was told the note was saved. Pass a rejection message that states
+   plainly that nothing was written, then check again on Qwen.
+3. **CSV sub-agents fail where the main agent succeeds.** The same question
+   about bike rentals worked in the main chat. It is not yet known whether
+   sub-agents call `search_csv` with poor keywords, lack instructions that
+   only the main agent's flow provides, or both. CSV tool calls inside jobs
+   are not logged, because those log lines come from `Diagnostics`, which is
+   not attached to jobs. Add tool logging for jobs first, then diagnose.
+4. **The endpoint serves the Responses API.** The model caller uses
+   `/responses` and falls back to Chat Completions only when the endpoint
+   reports that `/responses` is unsupported. A run that stops at its token
+   limit raises `ModelBehaviorError` and does not return partial text.
+
+## Gaps against the full design
+
+These were accepted for the POC. Each one must be closed, or explicitly
+re-decided, before this becomes product code.
+
+- **Plugins:**
+  - Identity and the state directory stay in core. The CLI still checks
+    whether CSV files exist to decide where state lives, so that existing
+    paths do not move.
+  - `Diagnostics` still recognises article tools by object identity, and its
+    activity labels are hardcoded.
+  - Every plugin found is loaded; there is no switch to turn one off.
+  - MCP servers are not plugins.
+  - There are no plugin evals.
+- **Approval:**
+  - Pending approvals live in memory and are lost on restart.
+  - The `y/n` decision is not logged.
+  - An approved turn shows up as two Langfuse traces.
+  - Two pauses in one turn are untested.
+  - The interactive (prompt_toolkit) approval path is untested.
+- **Jobs:**
+  - Jobs are core code, not `kind: agent` plugins.
+  - One job runs at a time, inside the CLI process.
+  - Nothing persists, so jobs do not survive a restart.
+  - The 600 s timeout is fixed.
+  - Job traces are separate from the turn that started the job.
+  - With piped stdin, Ctrl+C cannot cancel a pending read.
+  - Concurrent embedded Qdrant reads were exercised in run 2 without error
+    but not stress-tested.
+- **Trimming:** It is turn-based (`recent_turns=2`), not the token-usage
+  trigger in the Decisions (clear at 70% down to 40%). Its effect on answer
+  quality was not measured on an eval.
+- **Out of scope throughout:** tenants, ACL, label routing, PDPA erasure,
+  long-term memory and channels.
