@@ -10,17 +10,28 @@ from prompt_toolkit.completion import WordCompleter
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
+from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.styles import Style
 from rich.console import Console
 from rich.live import Live
 from rich.panel import Panel
 from rich.text import Text
 
-COMMANDS = ("/help", "/clear", "/reset", "/activity", "/exit", "/quit")
+COMMANDS = (
+    "/help",
+    "/clear",
+    "/reset",
+    "/activity",
+    "/jobs",
+    "/job",
+    "/exit",
+    "/quit",
+)
 HELP = (
     "Enter sends · Esc+Enter adds a line · Up/Down recalls input · Tab completes commands\n"
     "/clear clears the screen · /reset clears model memory · /exit quits · Ctrl+C exits"
     "\n/activity toggles progress · /activity last replays it · Ctrl+T toggles during a turn"
+    "\n/jobs lists background jobs · /job <id> shows a job's result"
 )
 
 
@@ -83,6 +94,15 @@ class Terminal:
             return await self.session.prompt_async([("class:prompt", "[You]> ")])
         except EOFError:
             return ""
+
+    def notify(self, message):
+        """Print above an open prompt without breaking the line being typed."""
+        if self.session is None:
+            # patch_stdout needs a real console on Windows; pipes need no care.
+            self.output.print(message)
+            return
+        with patch_stdout(raw=True):
+            print(message, flush=True)
 
     def busy(self, message):
         if not self.output.is_terminal:

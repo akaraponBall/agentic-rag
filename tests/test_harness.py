@@ -4,16 +4,27 @@ import json
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import closing
 from pathlib import Path
 
-from fake_model import ROOT, FakeModel, ToolCall, cli_env, run_cli, start_cli
+from fake_model import (
+    ROOT,
+    Drain,
+    FakeModel,
+    ToolCall,
+    cli_env,
+    run_cli,
+    start_cli,
+)
 
 from agent_with_tools.prompts import (
     CSV_INSTRUCTIONS,
     INSTRUCTIONS,
+    JOB_SYNTHESIS_INSTRUCTIONS,
+    JOB_WORKER_INSTRUCTIONS,
     NOTES_INSTRUCTIONS,
 )
 from agent_with_tools.structured.catalog import local_principal
@@ -22,6 +33,7 @@ FIXTURES = ROOT / "evaluations/structured/fixtures"
 ARTICLE_TOOLS = {"search_articles", "read_article_chunk"}
 NOTES_TOOLS = {"save_note"}
 CSV_TOOLS = {"search_csv", "inspect_csv", "query_csv"}
+JOB_TOOLS = {"start_background_job"}
 
 
 class PluginTests(unittest.TestCase):
@@ -50,7 +62,7 @@ class PluginTests(unittest.TestCase):
         request = self.ask("Hello")
         self.assertEqual(
             {tool["function"]["name"] for tool in request["tools"]},
-            ARTICLE_TOOLS | CSV_TOOLS | NOTES_TOOLS,
+            ARTICLE_TOOLS | CSV_TOOLS | NOTES_TOOLS | JOB_TOOLS,
         )
         self.assertEqual(
             request["messages"][0],
@@ -68,7 +80,7 @@ class PluginTests(unittest.TestCase):
         request = self.ask("Hello")
         self.assertEqual(
             {tool["function"]["name"] for tool in request["tools"]},
-            ARTICLE_TOOLS | NOTES_TOOLS,
+            ARTICLE_TOOLS | NOTES_TOOLS | JOB_TOOLS,
         )
         self.assertEqual(
             request["messages"][0],
@@ -221,6 +233,91 @@ class TrimmingTests(unittest.TestCase):
         self.assertEqual(stored[1:], outputs[1:])
         self.assertIn("ZXQ9917 violet lantern", stored[0])
         self.assertNotIn("[Trimmed", stored[0])
+
+
+class JobTests(unittest.TestCase):
+    def test_job_runs_read_only_subagents_in_parallel_beside_the_chat(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "articles").mkdir()
+        (root / "articles/launch.md").write_text("ZXQ9917 means violet lantern.")
+        subtasks = ["part one", "part two", "part three"]
+        # Sequential sub-agents never fill the barrier and break it after its timeout.
+        overlap = threading.Barrier(3, timeout=30)
+        overlapped, release = threading.Event(), threading.Event()
+
+        def route(body):
+            system, last = body["messages"][0]["content"], body["messages"][-1]
+            if "response_format" in body:
+                return {"subtasks": subtasks}
+            if system.endswith(JOB_WORKER_INSTRUCTIONS):
+                overlap.wait()
+                overlapped.set()
+                release.wait(60)  # keeps the job running while the user chats
+                return f"finding for {last['content']}"
+            if system == JOB_SYNTHESIS_INSTRUCTIONS:
+                return "SYNTHESIS-42"
+            if last["role"] == "user":
+                return ToolCall("start_background_job", {"goal": last["content"]})
+            return "Job handed off."
+
+        def tool_outputs():
+            return {
+                m["content"]
+                for body in model.chats()
+                for m in body["messages"]
+                if m["role"] == "tool"
+            }
+
+        with FakeModel(route) as model:
+            child = start_cli(cli_env(model.url, root))
+            self.addCleanup(child.kill)
+            stdout, stderr = Drain(child.stdout), Drain(child.stderr)
+            child.stdin.write("Research all three parts\n")
+            child.stdin.flush()
+            # The CLI is waiting for input here, and the job still progresses.
+            self.assertTrue(
+                overlapped.wait(60),
+                "three sub-agent requests never overlapped\n"
+                + stdout.text
+                + stderr.text,
+            )
+            child.stdin.write("Research something else\n")
+            child.stdin.flush()
+            deadline = time.monotonic() + 60
+            while "busy: job 1 running" not in tool_outputs():
+                self.assertLess(time.monotonic(), deadline, stdout.text + stderr.text)
+                time.sleep(0.1)
+            release.set()
+            stdout.wait_for("✓ job 1 done")
+            child.stdin.write("/job 1\n/jobs\n/exit\n")
+            child.stdin.close()
+            self.assertEqual(child.wait(60), 0, stdout.text + stderr.text)
+            stdout.thread.join(10)
+            workers = [
+                body
+                for body in model.chats()
+                if body["messages"][0]["content"].endswith(JOB_WORKER_INSTRUCTIONS)
+            ]
+            [synthesis] = [
+                body
+                for body in model.chats()
+                if body["messages"][0]["content"] == JOB_SYNTHESIS_INSTRUCTIONS
+            ]
+        # Read-only plugin tools only: no save_note and no nested jobs.
+        self.assertEqual(len(workers), 3)
+        for body in workers:
+            self.assertEqual(
+                {tool["function"]["name"] for tool in body["tools"]}, ARTICLE_TOOLS
+            )
+        for subtask in subtasks:
+            self.assertIn(f"finding for {subtask}", str(synthesis["messages"]))
+        after_done = stdout.text.split("✓ job 1 done", 1)[1]
+        self.assertIn("SYNTHESIS-42", after_done)
+        self.assertIn("job 1 done: Research all three parts", after_done)
+        # Job results stay out of the conversation unless the user asks.
+        self.assertNotIn("SYNTHESIS-42", str(stored_items(root / "state")))
 
 
 if __name__ == "__main__":

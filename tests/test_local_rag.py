@@ -46,7 +46,12 @@ CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 
 class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_passage_tools_are_registered_for_articles(self):
-        expected = {"search_articles", "read_article_chunk", "save_note"}
+        expected = {
+            "search_articles",
+            "read_article_chunk",
+            "save_note",
+            "start_background_job",
+        }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             settings = Settings(
@@ -560,7 +565,12 @@ class CliIntegrationTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     set(tool_names),
-                    {"search_articles", "read_article_chunk", "save_note"},
+                    {
+                        "search_articles",
+                        "read_article_chunk",
+                        "save_note",
+                        "start_background_job",
+                    },
                 )
                 manifest = json.loads((root / "state/index.json").read_text())
                 session = SQLiteSession(

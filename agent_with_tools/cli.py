@@ -27,6 +27,7 @@ from rich.text import Text
 from .articles.tools import read_article_chunk, search_articles
 from .config import Settings
 from .context import AgentContext
+from .harness.jobs import Jobs
 from .harness.plugins import load_plugins
 from .logging_config import close_logging, configure_logging, log_tool_call
 from .mcp_connections import connect_mcp_servers
@@ -154,6 +155,7 @@ class Diagnostics(RunHooks[AgentContext]):
                 "query_csv": "Querying CSV records…",
                 "search_articles": "Searching internal articles…",
                 "read_article_chunk": "Reading an article passage and surrounding context…",
+                "start_background_job": "Starting a background job…",
                 "web_search_exa": "Searching the web with Exa…",
                 "web_fetch_exa": "Fetching web page content with Exa…",
             }.get(name, "Running an external tool…")
@@ -279,7 +281,9 @@ async def terminal_input():
     except (NotImplementedError, PermissionError):
         # Regular-file stdin is always ready and cannot be registered with epoll.
         if not sys.stdin.isatty():
-            return sys.stdin.readline()
+            # A thread keeps the loop, and so background jobs, running meanwhile.
+            # shortcut: the read cannot be cancelled; fine for piped input.
+            return await asyncio.to_thread(sys.stdin.readline)
         raise RuntimeError(
             "This CLI needs an asyncio terminal reader; use Linux/macOS or WSL."
         )
@@ -349,6 +353,17 @@ async def run(args):
                 **{name: plugin.resource for name, plugin in plugins.items()}
             )
             tools = [tool for plugin in plugins.values() for tool in plugin.tools]
+            jobs = Jobs(
+                tools,
+                run=observability.run_turn,
+                group=lambda: session_key,
+                notify=terminal.notify,
+                logger=logger,
+                max_turns=settings.max_turns,
+            )
+            # Runs before plugins close, so a running job stops first.
+            stack.push_async_callback(jobs.close)
+            tools.append(jobs.tool)
             instructions = INSTRUCTIONS + "".join(
                 plugin.instructions for plugin in plugins.values()
             )
@@ -423,6 +438,9 @@ async def run(args):
                     continue
                 if question.split(maxsplit=1)[0] == "/activity":
                     terminal.activity_command(question)
+                    continue
+                if question == "/jobs" or question.split(maxsplit=1)[0] == "/job":
+                    terminal.output.print(jobs.command(question), soft_wrap=True)
                     continue
                 if question.startswith("/") and question != "/reset":
                     terminal.output.print(

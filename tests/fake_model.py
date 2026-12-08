@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -166,6 +167,32 @@ def start_cli(env, *args, session_id="test-user"):
         env=env,
         cwd=ROOT,
     )
+
+
+class Drain:
+    """Read a child's stream in a thread, so a long-lived child never blocks on a
+    full pipe, and let the test wait for text to appear."""
+
+    def __init__(self, stream):
+        self.lines: list[str] = []
+
+        def read():
+            for line in stream:
+                self.lines.append(line)
+
+        self.thread = threading.Thread(target=read, daemon=True)
+        self.thread.start()
+
+    @property
+    def text(self):
+        return "".join(self.lines)
+
+    def wait_for(self, text, timeout=60):
+        deadline = time.monotonic() + timeout
+        while text not in self.text:
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{text!r} not printed:\n{self.text}")
+            time.sleep(0.1)
 
 
 def run_cli(env, stdin="", *args, session_id="test-user"):

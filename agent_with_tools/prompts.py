@@ -150,3 +150,23 @@ QUERY_CSV_SELECT_DESCRIPTION = (
     "Column IDs and aggregates such as c2, AVG(c4), COUNT(*). "
     "Plain columns group aggregate results."
 )
+
+START_BACKGROUND_JOB_DESCRIPTION = """Hand a large, multi-part request to a background job.
+
+Use it only when the request has several independent parts that need separate
+research and would not fit in one answer. The job plans up to three subtasks,
+researches them in parallel with read-only tools, and combines the findings.
+It returns at once with a job id; tell the user the job started. The user is
+told when it is done and reads the result with /job <id>."""
+
+JOB_PLANNER_INSTRUCTIONS = """Split the goal into one to three independent
+subtasks. Each subtask must be answerable on its own by a researcher with
+article and CSV search tools. Write each subtask as a complete question."""
+
+JOB_WORKER_INSTRUCTIONS = """
+You are researching one subtask of a larger background job. Answer only that
+subtask, fully, from your tools, with citations. You cannot save notes."""
+
+JOB_SYNTHESIS_INSTRUCTIONS = """Combine the subtask findings below into one
+complete answer to the goal. Keep every citation. Say which parts the findings
+do not answer."""
