@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from ...harness.plugins import Loaded
 from ...prompts import CSV_INSTRUCTIONS
-from ...structured.catalog import Catalog, catalog_path, csv_root, local_principal, scan
+from ...structured.catalog import Catalog, catalog_path, csv_root, scan
 from ...structured.enrichment import csv_worker
 from ...structured.tools import TOOLS
 
@@ -17,8 +17,9 @@ async def plugin(app):
     if not paths:
         yield None
         return
-    principal = local_principal()
-    catalog = Catalog(root, principal, catalog_path(app.settings.state, principal))
+    catalog = Catalog(
+        root, app.principal, catalog_path(app.settings.state, app.principal)
+    )
     with app.busy("Preparing CSV datasets…"):
         await asyncio.to_thread(catalog.prepare, paths, app.logger)
     # Files that all failed to import keep the scope but offer no tools.

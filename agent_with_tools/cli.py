@@ -287,18 +287,19 @@ async def terminal_input():
         loop.remove_reader(sys.stdin.fileno())
 
 
-def state_dir(settings):
+def state_dir(settings, principal):
     """Identity stays in core; CSV users keep their principal-scoped state path."""
     if not scan(csv_root(settings)):
         return settings.state
-    path = catalog_path(settings.state, local_principal()).parent
+    path = catalog_path(settings.state, principal).parent
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     return path
 
 
 async def run(args):
     settings = Settings.load()
-    local_state = state_dir(settings)
+    principal = local_principal()
+    local_state = state_dir(settings, principal)
     logger, log_path = configure_logging(
         local_state,
         args.session_id,
@@ -338,6 +339,7 @@ async def run(args):
                 logger=logger,
                 client=client,
                 busy=terminal.busy,
+                principal=principal,
                 state_dir=local_state,
             )
             plugins = await load_plugins(app, stack)
