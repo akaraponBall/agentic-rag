@@ -96,9 +96,10 @@ class Jobs:
                 session_id=self.group(),
             )
 
-        data = {"job_id": job.id, "goal": job.goal}
+        # The goal is conversation text, so the JSONL log keeps only the id.
         self.logger.info(
-            f"Job {job.id} started.", extra={"event": "job_start", "data": data}
+            f"Job {job.id} started.",
+            extra={"event": "job_start", "data": {"job_id": job.id}},
         )
         try:
             async with asyncio.timeout(JOB_TIMEOUT):
@@ -120,7 +121,11 @@ class Jobs:
                 combined = await ask(synthesis, f"Goal: {job.goal}\n\n{findings}")
             job.result, job.state = str(combined.final_output), "done"
             self.logger.info(
-                f"Job {job.id} done.", extra={"event": "job_done", "data": data}
+                f"Job {job.id} done.",
+                extra={
+                    "event": "job_done",
+                    "data": {"job_id": job.id, "subtasks": len(subtasks)},
+                },
             )
         except Exception as error:  # a job failure must not end the chat
             job.result, job.state = f"{type(error).__name__}: {error}", "failed"
@@ -128,7 +133,10 @@ class Jobs:
             self.logger.info(
                 f"Job {job.id} failed.",
                 exc_info=True,
-                extra={"event": "job_failed", "data": data},
+                extra={
+                    "event": "job_failed",
+                    "data": {"job_id": job.id},  # exc_info adds error_type
+                },
             )
         self.notify(f"{'✓' if job.state == 'done' else '✗'} job {job.id} {job.state}")
 

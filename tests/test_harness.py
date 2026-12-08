@@ -318,6 +318,21 @@ class JobTests(unittest.TestCase):
         self.assertIn("job 1 done: Research all three parts", after_done)
         # Job results stay out of the conversation unless the user asks.
         self.assertNotIn("SYNTHESIS-42", str(stored_items(root / "state")))
+        # The JSONL log records the job by id only, never the user's goal.
+        [log] = (root / "state/logs").glob("*.jsonl")
+        records = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(
+            [
+                (r["event"], r["data"])
+                for r in records
+                if r["event"] in {"job_start", "job_done"}
+            ],
+            [
+                ("job_start", {"job_id": "1"}),
+                ("job_done", {"job_id": "1", "subtasks": 3}),
+            ],
+        )
+        self.assertNotIn("Research all three parts", log.read_text())
 
 
 if __name__ == "__main__":
