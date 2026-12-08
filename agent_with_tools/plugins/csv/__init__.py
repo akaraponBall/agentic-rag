@@ -1,7 +1,7 @@
 """CSV tools: owns catalog preparation, the enrichment worker and the access scope."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from ...harness.plugins import Loaded
 from ...prompts import CSV_INSTRUCTIONS
@@ -29,7 +29,13 @@ async def plugin(app):
         # Recompute access before loading any prior CSV results.
         return await asyncio.to_thread(catalog.scope)
 
-    async with csv_worker(catalog, app.client, app.settings, app.logger):
+    # --ingest-only exits before the agent exists, so it never enriches.
+    worker = (
+        nullcontext()
+        if app.ingest_only
+        else csv_worker(catalog, app.client, app.settings, app.logger)
+    )
+    async with worker:
         yield Loaded(
             catalog,
             list(TOOLS) if found else [],

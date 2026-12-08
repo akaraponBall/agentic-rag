@@ -341,6 +341,7 @@ async def run(args):
                 busy=terminal.busy,
                 principal=principal,
                 state_dir=local_state,
+                ingest_only=args.ingest_only,
             )
             plugins = await load_plugins(app, stack)
             if args.ingest_only:
