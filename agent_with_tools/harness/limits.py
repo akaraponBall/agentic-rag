@@ -2,6 +2,8 @@
 
 from agents import RunHooks
 
+MIN_OUTPUT_TOKENS = 3000  # Qwen reasons at length; small budgets return nothing
+
 
 class ToolCallLimit(RunHooks):
     """Stop an agent run at MAX_TOOL_CALLS_PER_TURN tool calls."""

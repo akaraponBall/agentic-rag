@@ -27,7 +27,7 @@ from .articles.tools import read_article_chunk, search_articles
 from .config import Settings
 from .context import AgentContext
 from .harness.jobs import Jobs
-from .harness.limits import ToolCallLimit
+from .harness.limits import MIN_OUTPUT_TOKENS, ToolCallLimit
 from .harness.plugins import load_plugins
 from .logging_config import close_logging, configure_logging, log_tool_call
 from .mcp_connections import connect_mcp_servers
@@ -406,7 +406,7 @@ async def run(args):
                     logger=logger,
                 ),
                 model_settings=ModelSettings(
-                    max_tokens=settings.output_tokens,
+                    max_tokens=max(settings.output_tokens, MIN_OUTPUT_TOKENS),
                     parallel_tool_calls=False,
                     reasoning=(
                         Reasoning(effort=settings.reasoning_effort)

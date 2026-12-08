@@ -16,10 +16,9 @@ from ..prompts import (
     JOB_WORKER_INSTRUCTIONS,
     START_BACKGROUND_JOB_DESCRIPTION,
 )
-from .limits import ToolCallLimit
+from .limits import MIN_OUTPUT_TOKENS, ToolCallLimit
 
 JOB_TIMEOUT = 600  # seconds; a placeholder from the POC spec
-MIN_OUTPUT_TOKENS = 3000  # Qwen reasons at length; small budgets return nothing
 
 
 class Plan(BaseModel):

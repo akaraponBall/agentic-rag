@@ -89,6 +89,12 @@ class PluginTests(unittest.TestCase):
         self.assertTrue((self.root / "state/conversations.sqlite3").exists())
         self.assertFalse(self.private_state.exists())
 
+    def test_chat_output_budget_has_the_same_floor_as_jobs(self):
+        # The default OUTPUT_TOKENS_PER_TURN of 2000 is below the floor.
+        self.assertEqual(self.ask("Hello")["max_tokens"], 3000)
+        self.env["OUTPUT_TOKENS_PER_TURN"] = "5000"
+        self.assertEqual(self.ask("Hello")["max_tokens"], 5000)
+
     def test_history_survives_restart_until_csv_scope_changes(self):
         data = self.root / "structured_data"
         data.mkdir()
