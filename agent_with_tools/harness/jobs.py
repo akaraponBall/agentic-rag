@@ -35,9 +35,11 @@ class Job:
 
 
 class Jobs:
-    def __init__(self, tools, *, run, group, notify, logger, max_turns, max_tool_calls):
+    def __init__(
+        self, tools, *, run, session_key, notify, logger, max_turns, max_tool_calls
+    ):
         self.tools = tools  # read-only: a job has nobody to approve a write
-        self.run, self.group, self.notify = run, group, notify
+        self.run, self.session_key, self.notify = run, session_key, notify
         self.logger, self.max_turns = logger, max_turns
         self.max_tool_calls = max_tool_calls
         self.jobs: dict[str, Job] = {}
@@ -95,7 +97,7 @@ class Jobs:
                 max_turns=self.max_turns,
                 # A fresh limit per run, without the chat's console activity.
                 hooks=ToolCallLimit(self.max_tool_calls),
-                session_id=self.group(),
+                session_id=self.session_key(),
             )
 
         # The goal is conversation text, so the JSONL log keeps only the id.

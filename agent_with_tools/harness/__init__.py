@@ -1,1 +1,1 @@
-"""Harness core: plugin loading, and later approval handling and jobs."""
+"""Harness core: plugin loading, per-run limits and background jobs."""

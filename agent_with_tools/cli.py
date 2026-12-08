@@ -360,7 +360,7 @@ async def run(args):
             jobs = Jobs(
                 read_only,
                 run=observability.run_turn,
-                group=lambda: session_key,
+                session_key=lambda: session_key,
                 notify=terminal.notify,
                 logger=logger,
                 max_turns=settings.max_turns,
