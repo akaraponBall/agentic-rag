@@ -87,6 +87,22 @@ Setup for both runs:
   - Library loans ran out of turns.
 - The synthesis said honestly that both CSV sources were unavailable.
 
+Runs 1 and 2 used commit `b37d1f3`, before the code-review fixes.
+
+**Run 3, job only, `OUTPUT_TOKENS_PER_TURN=8000`, commit `278e438`**
+
+This run re-checks jobs after the review fixes, which added a per-run
+tool-call cap and a sub-agent tool filter driven by the manifest. The job
+finished in 105 s with three subtasks. The JSONL log held only the job id
+and the subtask count, not the goal text. The article subtask succeeded
+again. Both CSV subtasks failed again:
+
+- Bike rentals hit `MaxTurnsExceeded` (8 turns).
+- Library loans found "no matching datasets".
+
+This confirms finding 3. The planner also tied the CSV subtasks to
+"agents", which was not in the request.
+
 ## Findings
 
 1. **Qwen needs more than 3000 output tokens for job agents.** Synthesis over
