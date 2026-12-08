@@ -43,12 +43,12 @@ Branch `poc/agent-harness`, built on top of `agent_with_tools`:
 
 ## Automated tests
 
-`tests/test_harness.py` has 10 tests. Each one starts the real CLI as a
+`tests/test_harness.py` has 12 tests. Each one starts the real CLI as a
 subprocess and points it at a fake model server that speaks the OpenAI API.
 Each test was shown to fail when the behaviour it checks was deliberately
 broken.
 
-On Windows with `PYTHONUTF8=1`, the full suite runs 77 tests. Five fail, and
+On Windows with `PYTHONUTF8=1`, the full suite runs 79 tests. Five fail, and
 all five failed before this work too: Qdrant file locks, `select` on a pipe,
 and a CRLF expectation. Ruff and ty report nothing new.
 
@@ -117,7 +117,9 @@ re-decided, before this becomes product code.
 - **Plugins:**
   - Identity and the state directory stay in core. The CLI still checks
     whether CSV files exist to decide where state lives, so that existing
-    paths do not move.
+    paths do not move. This conflicts with the spec's "the CLI no longer
+    knows about CSV". The conflict was resolved in favour of keeping paths
+    stable.
   - `Diagnostics` still recognises article tools by object identity, and its
     activity labels are hardcoded.
   - Every plugin found is loaded; there is no switch to turn one off.
@@ -136,6 +138,13 @@ re-decided, before this becomes product code.
   - The 600 s timeout is fixed.
   - Job traces are separate from the turn that started the job.
   - With piped stdin, Ctrl+C cannot cancel a pending read.
+  - The `✓ job` line printed through `patch_stdout` in a real terminal is
+    untested. The tests only reach the piped-output branch.
+  - The 3000-token output floor applies to every agent. However, the
+    context-window estimate and the timeout error text still use the
+    configured `OUTPUT_TOKENS_PER_TURN`. Config validation also accepts a
+    context window between 2001 and 3000 tokens, which is smaller than the
+    floor.
   - Concurrent embedded Qdrant reads were exercised in run 2 without error
     but not stress-tested.
 - **Trimming:** It is turn-based (`recent_turns=2`), not the token-usage
