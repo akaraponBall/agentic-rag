@@ -252,7 +252,7 @@ class JobTests(unittest.TestCase):
         def route(body):
             system, last = body["messages"][0]["content"], body["messages"][-1]
             if "response_format" in body:
-                return {"subtasks": ["only part"]}
+                return {"subtasks": ["part one", "part two"]}
             if system.endswith(JOB_WORKER_INSTRUCTIONS):
                 return ToolCall("search_articles", {"query": "ZXQ9917"})
             if system == JOB_SYNTHESIS_INSTRUCTIONS:
@@ -278,8 +278,9 @@ class JobTests(unittest.TestCase):
             for body in chats
             if body["messages"][0]["content"].endswith(JOB_WORKER_INSTRUCTIONS)
         ]
-        # One allowed search, then the second tool call ends the sub-agent run.
-        self.assertEqual(len(workers), 2)
+        # Each run gets one search before its second call ends it: a limit shared
+        # across the job would stop the second sub-agent at its first call (3).
+        self.assertEqual(len(workers), 4)
         [synthesis] = [
             body
             for body in chats
