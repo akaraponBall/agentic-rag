@@ -4,6 +4,8 @@ entry = "agent_with_tools.plugins.articles:plugin"
 
 [tools.search_articles]
 writes = false
+logs_calls = true
 
 [tools.read_article_chunk]
 writes = false
+logs_calls = true

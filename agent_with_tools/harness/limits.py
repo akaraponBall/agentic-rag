@@ -3,6 +3,8 @@
 from agents import RunHooks
 
 MIN_OUTPUT_TOKENS = 3000  # Qwen reasons at length; small budgets return nothing
+# Job synthesis on Qwen failed at 3000 and finished at 8000 (POC live runs).
+JOB_MIN_OUTPUT_TOKENS = 8000
 
 
 class ToolCallLimit(RunHooks):

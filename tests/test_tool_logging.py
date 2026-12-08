@@ -14,6 +14,8 @@ from agent_with_tools.articles.tools import (
 from agent_with_tools.cli import Diagnostics
 from agent_with_tools.context import AgentContext
 
+SELF_LOGGED = {"search_articles", "read_article_chunk"}
+
 
 class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
     def context(self, store, tool, arguments):
@@ -39,7 +41,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
         )
         arguments = {"chunk_id": chunk_id, "neighbors": 1}
         context = self.context(store, read_article_chunk, arguments)
-        diagnostics = Diagnostics(store.logger, None, [])
+        diagnostics = Diagnostics(store.logger, None, [], self_logged=SELF_LOGGED)
         self.assertEqual(diagnostics.chunks, set())  # The UUID is absent in this turn.
         await diagnostics.on_tool_start(context, None, read_article_chunk)
         result = await read_article_chunk.on_invoke_tool(context, json.dumps(arguments))
@@ -57,7 +59,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
         )
         arguments = {"query": "AI", "limit": 4}
         context = self.context(store, search_articles, arguments)
-        diagnostics = Diagnostics(store.logger, None, [])
+        diagnostics = Diagnostics(store.logger, None, [], self_logged=SELF_LOGGED)
         await diagnostics.on_tool_start(context, None, search_articles)
         await search_articles.on_invoke_tool(context, json.dumps(arguments))
         store.search.assert_awaited_once_with("AI", 4)
@@ -99,7 +101,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
         )
         arguments = {"query": "AI", "limit": 4}
         context = self.context(store, search_articles, arguments)
-        diagnostics = Diagnostics(logger, None, [])
+        diagnostics = Diagnostics(logger, None, [], self_logged=SELF_LOGGED)
         await diagnostics.on_llm_end(
             context,
             None,
@@ -124,7 +126,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_external_tool_hook_keeps_arguments(self):
         logger = Mock()
-        diagnostics = Diagnostics(logger, None, [])
+        diagnostics = Diagnostics(logger, None, [], self_logged=SELF_LOGGED)
         await diagnostics.on_tool_start(
             SimpleNamespace(tool_arguments='{"query":"test"}'),
             None,

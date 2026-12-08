@@ -10,14 +10,14 @@ any of this becomes product code.
 | Concept | Automated tests | Live on Qwen |
 | --- | --- | --- |
 | Plugin seam | Pass | Works |
-| Approval gate | Pass | Works for writes; the model misreports a rejection |
-| Background job (orchestrator + parallel sub-agents) | Pass | Works end to end at an 8000-token budget; fails at 3000; CSV subtasks returned nothing |
+| Approval gate | Pass | Works; after the fix the model reports a rejection correctly (run 5) |
+| Background job (orchestrator + parallel sub-agents) | Pass | Works end to end with the default budget and with CSV subtasks (run 5) |
 | Context trimming | Pass | Not observable from the console; covered by the test only |
 
-All four ideas run on our code and our model. The plugin seam and the
-approval gate are sound. Two problems need work before jobs are usable:
-Qwen's output budget and the CSV sub-agents. The rejection wording also
-needs fixing.
+All four ideas run on our code and our model. Runs 1–3 found three problems:
+Qwen's output budget for jobs, CSV sub-agents that found nothing, and a
+rejection the model reported as a success. All three are fixed, and run 5
+shows each fix live. See [Findings](#findings).
 
 ## What was built
 
@@ -26,8 +26,11 @@ Branch `poc/agent-harness`, built on top of `agent_with_tools`:
 - **Plugins.** Each plugin is a folder holding a `plugin.toml` manifest and a
   `plugin(app)` async context manager. The `articles` and `csv` plugins own
   their own ingestion, preparation, background worker and shutdown. The new
-  `notes` plugin holds `save_note`. The CLI no longer imports article or CSV
-  setup code.
+  `notes` plugin holds `save_note`. The CLI imports nothing from `articles/`
+  or `structured/`. A manifest can name a `state_dir` hook that runs before
+  logging starts; the CSV plugin uses it to keep its principal-scoped state
+  path. A per-tool `logs_calls = true` flag marks tools that log their own
+  calls, so `Diagnostics` does not log them twice.
 - **Approval.** When a manifest marks a tool `writes = true`, the tool pauses
   the turn. The CLI prints the tool and its arguments, asks `y/n`, and
   resumes the same run state in the same session.
@@ -48,9 +51,11 @@ subprocess and points it at a fake model server that speaks the OpenAI API.
 Each test was shown to fail when the behaviour it checks was deliberately
 broken.
 
-On Windows with `PYTHONUTF8=1`, the full suite runs 79 tests. Five fail, and
+On Windows with `PYTHONUTF8=1`, the full suite runs 80 tests. Five fail, and
 all five failed before this work too: Qdrant file locks, `select` on a pipe,
-and a CRLF expectation. Ruff and ty report nothing new.
+and a CRLF expectation. Ruff and ty report nothing new: `ruff format` still
+flags the same two untouched files, and ty reports the same 29 diagnostics in
+untouched tests.
 
 The tests confirmed one SDK behaviour worth knowing: with
 `openai-agents` 0.24.0, resuming a run state with a SQLite session stores
@@ -103,23 +108,57 @@ again. Both CSV subtasks failed again:
 This confirms finding 3. The planner also tied the CSV subtasks to
 "agents", which was not in the request.
 
+**Run 4, job only, `OUTPUT_TOKENS_PER_TURN=2000`, `--verbose`, diagnosis**
+
+Job tool calls now reach the `--verbose` console; the JSONL log keeps only
+their names. The run showed why CSV sub-agents found nothing:
+
+```
+[job 1 · job worker] search_csv({"keywords": "bike rentals", "filename": "None"})
+[job 1 · search_csv returned] {"datasets": []}
+```
+
+The sub-agent wrote null as the string `"None"`. `Catalog.search` treated it
+as a filename filter, and no path contains "none". (The driver script left
+before the job finished, so this run proved nothing about the budget.)
+
+**Run 5, full run, `OUTPUT_TOKENS_PER_TURN=2000`, `--verbose`, after all fixes**
+
+With 2000 configured, the chat runs at its 3000 floor and jobs at their 8000
+floor. Startup took 51 s.
+
+| Step | Result |
+| --- | --- |
+| Article question | Cited answer |
+| CSV question | Correct: 12 rows, 3 typed columns. The main agent passed `"filename": ""`, which already matched every path |
+| `save_note`, answered `n` | Notes file not written. The model replied "The note was not saved because the action was declined." |
+| `save_note`, answered `y` | Text appended to `notes.md` |
+| Background job | `✓ job 1 done` 197 s after start. Both CSV subtasks found, inspected and queried their datasets; one sub-agent again sent `"filename": "None"` and now got both datasets. `/job 1` gave one paragraph per source with figures and article citations |
+
+One live run per fix is a single observation of a nondeterministic model, not
+proof that the model always behaves this way.
+
 ## Findings
 
 1. **Qwen needs more than 3000 output tokens for job agents.** Synthesis over
    three sets of findings, plus Qwen's reasoning, exceeded 3000 tokens. 8000
-   was enough. A minimum of 3000 is not enough for this model. Either raise
-   the job budget or cap reasoning effort for job agents, and measure which
-   costs less.
+   was enough. A minimum of 3000 is not enough for this model.
+   **Fixed:** job agents now have their own 8000-token floor
+   (`JOB_MIN_OUTPUT_TOKENS`); the chat keeps 3000. Capping reasoning effort
+   for job agents instead was not measured.
 2. **The rejection text from SDK 0.24.0 does not stop Qwen from claiming
    success.** The write was blocked, which is the safety property. But the
-   user was told the note was saved. Pass a rejection message that states
-   plainly that nothing was written, then check again on Qwen.
+   user was told the note was saved. **Fixed:** the CLI passes
+   `REJECTED_TOOL_MESSAGE`, which says the tool did not run and nothing
+   changed. Run 5 reported the rejection correctly.
 3. **CSV sub-agents fail where the main agent succeeds.** The same question
    about bike rentals worked in the main chat. It is not yet known whether
    sub-agents call `search_csv` with poor keywords, lack instructions that
    only the main agent's flow provides, or both. CSV tool calls inside jobs
    are not logged, because those log lines come from `Diagnostics`, which is
-   not attached to jobs. Add tool logging for jobs first, then diagnose.
+   not attached to jobs. **Fixed:** jobs now log tool calls (run 4), which
+   showed the cause: the string `"None"` as `filename`. `search_csv` now reads
+   `"None"`, `"null"` and an empty string as no filter.
 4. **The endpoint serves the Responses API.** The model caller uses
    `/responses` and falls back to Chat Completions only when the endpoint
    reports that `/responses` is unsupported. A run that stops at its token
@@ -131,13 +170,13 @@ These were accepted for the POC. Each one must be closed, or explicitly
 re-decided, before this becomes product code.
 
 - **Plugins:**
-  - Identity and the state directory stay in core. The CLI still checks
-    whether CSV files exist to decide where state lives, so that existing
-    paths do not move. This conflicts with the spec's "the CLI no longer
-    knows about CSV". The conflict was resolved in favour of keeping paths
-    stable.
-  - `Diagnostics` still recognises article tools by object identity, and its
-    activity labels are hardcoded.
+  - Identity (`local_principal`) is core. The CSV plugin keeps all local
+    state under the principal's folder when CSV files exist, through its
+    `state_dir` hook, so existing paths do not move. All state moving with
+    one plugin is still odd and should be re-decided for product code.
+  - `Diagnostics` still names plugin tools as strings: its activity labels,
+    the CSV `tool_result` branch and the `query_csv` timing. No import ties
+    it to a plugin, but adding a plugin still means editing it.
   - Every plugin found is loaded; there is no switch to turn one off.
   - MCP servers are not plugins.
   - There are no plugin evals.
@@ -156,7 +195,7 @@ re-decided, before this becomes product code.
   - With piped stdin, Ctrl+C cannot cancel a pending read.
   - The `✓ job` line printed through `patch_stdout` in a real terminal is
     untested. The tests only reach the piped-output branch.
-  - The 3000-token output floor applies to every agent. However, the
+  - The chat has a 3000-token output floor and jobs have 8000. However, the
     context-window estimate and the timeout error text still use the
     configured `OUTPUT_TOKENS_PER_TURN`. Config validation also accepts a
     context window between 2001 and 3000 tokens, which is smaller than the

@@ -1,9 +1,14 @@
 """Load plugins from `agent_with_tools/plugins/<name>/plugin.toml` manifests.
 
 A manifest names the plugin, `kind = "tool"`, an `entry` of the form
-`module:attribute`, and optional per-tool flags (`[tools.<name>] writes = true`).
-The entry is an async context manager called with the `app` object; it yields
-`None` to disable itself or a `Loaded` record.
+`module:attribute`, and optional per-tool flags (`[tools.<name>] writes = true`
+for tools that need approval, `logs_calls = true` for tools that log their own
+calls). The entry is an async context manager called with the `app` object; it
+yields `None` to disable itself or a `Loaded` record.
+
+An optional `state_dir = "module:function"` hook runs before any plugin enters.
+It is called with `(settings, principal)` and returns a directory, or `None` to
+keep the default.
 """
 
 import importlib
@@ -27,33 +32,51 @@ class Loaded:
     scope: Callable[[], Awaitable[str]] | None = None  # session-key part
     # Names of tools the manifest marks `writes = true`; set by the loader only.
     writes: set[str] = field(default_factory=set)
+    logs_calls: set[str] = field(default_factory=set, init=False)
+
+
+def _manifests():
+    for path in sorted(PLUGINS.glob("*/plugin.toml")):
+        yield path, tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def _resolve(spec: str):
+    module, _, attribute = spec.partition(":")
+    return getattr(importlib.import_module(module), attribute)
+
+
+def plugin_state_dir(settings, principal) -> Path:
+    for _, manifest in _manifests():
+        hook = manifest.get("state_dir")
+        if hook and (chosen := _resolve(hook)(settings, principal)) is not None:
+            return chosen
+    return settings.state
 
 
 async def load_plugins(app, stack: AsyncExitStack) -> dict[str, Loaded]:
     """Enter every plugin on `stack` in folder order, so they close in reverse."""
     plugins: dict[str, Loaded] = {}
-    for path in sorted(PLUGINS.glob("*/plugin.toml")):
-        manifest = tomllib.loads(path.read_text(encoding="utf-8"))
+    for path, manifest in _manifests():
         name = manifest["name"]
         if manifest.get("kind") != "tool" or name in plugins:
             raise ValueError(f"{path}: expected a uniquely named kind = 'tool' plugin")
-        module, _, attribute = manifest["entry"].partition(":")
-        entry = getattr(importlib.import_module(module), attribute)
-        loaded = await stack.enter_async_context(entry(app))
+        loaded = await stack.enter_async_context(_resolve(manifest["entry"])(app))
         if loaded is None:
             continue
         flags = manifest.get("tools", {})
         writes = {tool for tool, flag in flags.items() if flag.get("writes", False)}
+        logs_calls = {tool for tool, flag in flags.items() if flag.get("logs_calls")}
         # A misspelled writing tool would otherwise run without approval.
         if missing := writes - {tool.name for tool in loaded.tools}:
             raise ValueError(f"{path}: writes = true for unknown tools {missing}")
+        if missing := logs_calls - {tool.name for tool in loaded.tools}:
+            raise ValueError(f"{path}: logs_calls = true for unknown tools {missing}")
         for tool in loaded.tools:
             if tool.name not in writes:
                 continue
             if not isinstance(tool, FunctionTool):
                 raise TypeError(f"{path}: only function tools can be marked writes")
-            # In place: Diagnostics and tests match tool objects by identity.
             tool.needs_approval = True
-        loaded.writes = writes
+        loaded.writes, loaded.logs_calls = writes, logs_calls
         plugins[name] = loaded
     return plugins

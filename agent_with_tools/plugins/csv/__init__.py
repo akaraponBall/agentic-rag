@@ -10,6 +10,14 @@ from ...structured.enrichment import csv_worker
 from ...structured.tools import TOOLS
 
 
+def state_dir(settings, principal):
+    if not scan(csv_root(settings)):
+        return None
+    path = catalog_path(settings.state, principal).parent
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
 @asynccontextmanager
 async def plugin(app):
     root = csv_root(app.settings)

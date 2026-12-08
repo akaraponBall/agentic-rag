@@ -23,18 +23,16 @@ from openai import APITimeoutError, AsyncOpenAI
 from openai.types.shared import Reasoning
 from rich.text import Text
 
-from .articles.tools import read_article_chunk, search_articles
-from .config import Settings
+from .config import Settings, local_principal
 from .context import AgentContext
 from .harness.jobs import Jobs
 from .harness.limits import MIN_OUTPUT_TOKENS, ToolCallLimit
-from .harness.plugins import load_plugins
+from .harness.plugins import load_plugins, plugin_state_dir
 from .logging_config import close_logging, configure_logging, log_tool_call
 from .mcp_connections import connect_mcp_servers
 from .model import ModelCaller
 from .observability import Observability
-from .prompts import INSTRUCTIONS
-from .structured.catalog import catalog_path, csv_root, local_principal, scan
+from .prompts import INSTRUCTIONS, REJECTED_TOOL_MESSAGE
 from .terminal import HELP, Terminal
 
 
@@ -92,11 +90,12 @@ def tool_payload(value: Any) -> dict[str, Any]:
 
 
 class Diagnostics(ToolCallLimit):
-    """Enforce limits and summarize results; local tools own their invocation logs."""
+    """Enforce limits and summarize results."""
 
-    def __init__(self, logger, settings, tool_schemas, activity=None):
+    def __init__(self, logger, settings, tool_schemas, activity=None, self_logged=()):
         super().__init__(getattr(settings, "max_tool_calls", 10))
         self.logger, self.settings, self.tool_schemas = logger, settings, tool_schemas
+        self.self_logged = set(self_logged)
         self.chunks = set()
         self.activity = activity or (lambda message: None)
         self.model_calls = 0
@@ -154,12 +153,7 @@ class Diagnostics(ToolCallLimit):
                 "web_fetch_exa": "Fetching web page content with Exa…",
             }.get(name, "Running an external tool…")
         )
-        # Local tools log inside their implementations; external MCP tools use this hook.
-        if (
-            tool is not None
-            and tool is not search_articles
-            and tool is not read_article_chunk
-        ):
+        if tool is not None and tool.name not in self.self_logged:
             arguments = getattr(context, "tool_arguments", None)
             if isinstance(arguments, (str, bytes, bytearray)):
                 try:
@@ -287,19 +281,10 @@ async def terminal_input():
         loop.remove_reader(sys.stdin.fileno())
 
 
-def state_dir(settings, principal):
-    """Identity stays in core; CSV users keep their principal-scoped state path."""
-    if not scan(csv_root(settings)):
-        return settings.state
-    path = catalog_path(settings.state, principal).parent
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return path
-
-
 async def run(args):
     settings = Settings.load()
     principal = local_principal()
-    local_state = state_dir(settings, principal)
+    local_state = plugin_state_dir(settings, principal)
     logger, log_path = configure_logging(
         local_state,
         args.session_id,
@@ -350,6 +335,9 @@ async def run(args):
                 **{name: plugin.resource for name, plugin in plugins.items()}
             )
             tools = [tool for plugin in plugins.values() for tool in plugin.tools]
+            self_logged = {
+                name for plugin in plugins.values() for name in plugin.logs_calls
+            }
             # Sub-agents get only tools the manifests do not mark as writes.
             read_only = [
                 tool
@@ -469,7 +457,7 @@ async def run(args):
                     continue
                 history = await session.get_items()
                 diagnostics = Diagnostics(
-                    logger, settings, tool_schemas, terminal.activity
+                    logger, settings, tool_schemas, terminal.activity, self_logged
                 )
                 logger.info(
                     question,
@@ -514,7 +502,12 @@ async def run(args):
                                 if answer.strip().lower() in {"y", "yes"}:
                                     state.approve(item)
                                 else:
-                                    state.reject(item)
+                                    state.reject(
+                                        item,
+                                        rejection_message=REJECTED_TOOL_MESSAGE.format(
+                                            tool=item.name
+                                        ),
+                                    )
                             deadline += loop.time() - paused
                             turn_timeout.reschedule(deadline)
                     duration = perf_counter() - submitted_at

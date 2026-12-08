@@ -20,14 +20,15 @@ from fake_model import (
     start_cli,
 )
 
+from agent_with_tools.config import local_principal
 from agent_with_tools.prompts import (
     CSV_INSTRUCTIONS,
     INSTRUCTIONS,
     JOB_SYNTHESIS_INSTRUCTIONS,
     JOB_WORKER_INSTRUCTIONS,
     NOTES_INSTRUCTIONS,
+    REJECTED_TOOL_MESSAGE,
 )
-from agent_with_tools.structured.catalog import local_principal
 
 FIXTURES = ROOT / "evaluations/structured/fixtures"
 ARTICLE_TOOLS = {"search_articles", "read_article_chunk"}
@@ -89,7 +90,7 @@ class PluginTests(unittest.TestCase):
         self.assertTrue((self.root / "state/conversations.sqlite3").exists())
         self.assertFalse(self.private_state.exists())
 
-    def test_chat_output_budget_has_the_same_floor_as_jobs(self):
+    def test_chat_output_budget_has_a_floor(self):
         # The default OUTPUT_TOKENS_PER_TURN of 2000 is below the floor.
         self.assertEqual(self.ask("Hello")["max_tokens"], 3000)
         self.env["OUTPUT_TOKENS_PER_TURN"] = "5000"
@@ -169,14 +170,16 @@ class ApprovalTests(unittest.TestCase):
         ]
 
     def test_rejected_write_leaves_notes_untouched_and_tells_the_model(self):
-        self.assertEqual(self.save_note("n"), ["Tool execution was not approved."])
+        self.assertEqual(
+            self.save_note("n"), [REJECTED_TOOL_MESSAGE.format(tool="save_note")]
+        )
         self.assertFalse(self.notes.exists())
 
     def test_approved_write_appends_the_note(self):
         self.notes.parent.mkdir()
         self.notes.write_text("earlier\n")
         [output] = self.save_note("y")
-        self.assertNotIn("not approved", output)
+        self.assertNotIn("declined", output)
         self.assertEqual(self.notes.read_text(), "earlier\nZXQ9917 is violet\n")
 
     def test_failure_after_resume_rolls_back_the_whole_turn(self):
@@ -237,6 +240,14 @@ class TrimmingTests(unittest.TestCase):
             if item.get("type") == "function_call_output"
         ]
         self.assertEqual(stored[1:], outputs[1:])
+        with self.subTest("a self-logged tool logs one selection per call"):
+            selected = [
+                line
+                for path in (root / "state/logs").glob("*.jsonl")
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if '"tool_selected"' in line
+            ]
+            self.assertEqual(len(selected), 3)
         self.assertIn("ZXQ9917 violet lantern", stored[0])
         self.assertNotIn("[Trimmed", stored[0])
 
@@ -287,6 +298,23 @@ class JobTests(unittest.TestCase):
             if body["messages"][0]["content"] == JOB_SYNTHESIS_INSTRUCTIONS
         ]
         self.assertIn("MAX_TOOL_CALLS_PER_TURN=1", str(synthesis["messages"]))
+        with self.subTest("job agents get the job output floor"):
+            self.assertEqual({body["max_tokens"] for body in workers}, {8000})
+            self.assertEqual(synthesis["max_tokens"], 8000)
+        with self.subTest("the JSONL log keeps job tool names, not arguments"):
+            log = "".join(
+                path.read_text(encoding="utf-8")
+                for path in (root / "state/logs").glob("*.jsonl")
+            )
+            calls = [
+                json.loads(line)
+                for line in log.splitlines()
+                if '"job_tool_call"' in line
+            ]
+            self.assertEqual(len(calls), 2)
+            names = {call["data"]["name"] for call in calls}
+            self.assertEqual(names, {"search_articles"})
+            self.assertNotIn("ZXQ9917", log)
 
     def test_job_runs_read_only_subagents_in_parallel_beside_the_chat(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

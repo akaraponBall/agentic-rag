@@ -22,6 +22,8 @@ from agent_with_tools.articles.tools import (
 from agent_with_tools.cli import Diagnostics, log_turn_error
 from agent_with_tools.logging_config import close_logging, configure_logging
 
+SELF_LOGGED = {"search_articles", "read_article_chunk"}
+
 
 class TurnErrorTests(unittest.TestCase):
     def test_error_reasons_visible_without_verbose_and_tracebacks_preserved(self):
@@ -85,6 +87,7 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                 SimpleNamespace(output_tokens=100, context_tokens=32768),
                 [],
                 messages.append,
+                self_logged=SELF_LOGGED,
             )
             try:
                 await diagnostics.on_llm_start(None, None, "instructions", [])
@@ -123,7 +126,7 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                 redirect_stderr(io.StringIO()) as console,
             ):
                 logger, path = configure_logging(Path(tmp), "usage", verbose=verbose)
-                diagnostics = Diagnostics(logger, None, [])
+                diagnostics = Diagnostics(logger, None, [], self_logged=SELF_LOGGED)
                 try:
                     for input_tokens, output_tokens in ((100, 20), (150, 30)):
                         await diagnostics.on_llm_end(
@@ -177,7 +180,7 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         ):
             logger, path = configure_logging(Path(tmp), "readable", verbose=True)
             settings = SimpleNamespace(output_tokens=100, context_tokens=32768)
-            diagnostics = Diagnostics(logger, settings, [])
+            diagnostics = Diagnostics(logger, settings, [], self_logged=SELF_LOGGED)
             first = {
                 "chunk_id": "83eb4c3e-5b88-4349-9050-101b7ef261bb",
                 "source": "forecast.md",
@@ -253,7 +256,7 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                     records[-1]["data"], {"tool_calls": 2, "unique_chunks": 2}
                 )
                 # A new user turn should display the same evidence again.
-                new_turn = Diagnostics(logger, settings, [])
+                new_turn = Diagnostics(logger, settings, [], self_logged=SELF_LOGGED)
                 await new_turn.on_tool_end(None, None, search, {"chunks": [first]})
                 self.assertEqual(path.read_text().count(first["text"]), 0)
             finally:
@@ -261,7 +264,10 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_context_and_tool_limits_still_apply(self):
         diagnostics = Diagnostics(
-            None, SimpleNamespace(output_tokens=100, context_tokens=200), []
+            None,
+            SimpleNamespace(output_tokens=100, context_tokens=200),
+            [],
+            self_logged=SELF_LOGGED,
         )
         with self.assertRaisesRegex(RuntimeError, "Estimated context"):
             await diagnostics.on_llm_start(
@@ -276,7 +282,10 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         for maximum in (2, 24):
             with self.subTest(maximum=maximum):
                 diagnostics = Diagnostics(
-                    Mock(), SimpleNamespace(max_tool_calls=maximum), []
+                    Mock(),
+                    SimpleNamespace(max_tool_calls=maximum),
+                    [],
+                    self_logged=SELF_LOGGED,
                 )
                 external = SimpleNamespace(name="external_search")
                 for index in range(maximum):

@@ -15,14 +15,13 @@ from agents import Agent, ModelSettings
 from openai import AsyncOpenAI
 
 from agent_with_tools.cli import Diagnostics, tool_payload
-from agent_with_tools.config import Settings
+from agent_with_tools.config import Settings, local_principal
 from agent_with_tools.model import ModelCaller
 from agent_with_tools.observability import Observability
 from agent_with_tools.prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
 from agent_with_tools.structured.catalog import (
     REVISION,
     Catalog,
-    local_principal,
     scan,
 )
 from agent_with_tools.structured.enrichment import enrich

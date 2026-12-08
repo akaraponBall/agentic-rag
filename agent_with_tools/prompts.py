@@ -146,6 +146,13 @@ Use save_note only when the user asks to save a note; the user approves each sav
 
 SAVE_NOTE_DESCRIPTION = "Append one note, as plain text, to the user's notes file."
 
+# Sent as the tool output when the user answers "n"; the SDK default let Qwen
+# still claim the write happened.
+REJECTED_TOOL_MESSAGE = (
+    "The user declined this {tool} call. It did not run, and nothing was saved "
+    "or changed. Tell the user it was not done."
+)
+
 QUERY_CSV_SELECT_DESCRIPTION = (
     "Column IDs and aggregates such as c2, AVG(c4), COUNT(*). "
     "Plain columns group aggregate results."

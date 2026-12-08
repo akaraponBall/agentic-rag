@@ -12,8 +12,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from agent_with_tools.structured import catalog as catalog_module
-from agent_with_tools.structured.catalog import Catalog, local_principal, scan
+from agent_with_tools import config as config_module
+from agent_with_tools.config import local_principal
+from agent_with_tools.structured.catalog import Catalog, scan
 from agent_with_tools.structured.enrichment import enrich, validate_terms
 from agent_with_tools.structured.parser import Records
 from agent_with_tools.structured.query import Query, execute
@@ -63,11 +64,11 @@ class ParsingTests(unittest.TestCase):
 
 class PrincipalTests(unittest.TestCase):
     def test_uid_where_available_and_login_name_otherwise(self):
-        with patch.object(catalog_module.os, "getuid", return_value=1000, create=True):
+        with patch.object(config_module.os, "getuid", return_value=1000, create=True):
             self.assertEqual(local_principal(), "uid-1000")
         with (
-            patch.object(catalog_module.os, "getuid", None, create=True),
-            patch.object(catalog_module.os, "getlogin", return_value="alice"),
+            patch.object(config_module.os, "getuid", None, create=True),
+            patch.object(config_module.os, "getlogin", return_value="alice"),
         ):
             self.assertEqual(local_principal(), "user-alice")
 
@@ -234,6 +235,29 @@ class CatalogTests(unittest.TestCase):
             "column ID from inspect_csv",
             asyncio.run(invoke({"select": ["station_id"]})),
         )
+
+    def test_search_tool_reads_a_null_written_as_text_as_no_filter(self):
+        from agents.tool_context import ToolContext
+
+        from agent_with_tools.structured.tools import search_csv
+
+        async def invoke(filename):
+            args = json.dumps({"keywords": "rain_24h_mm", "filename": filename})
+            context = ToolContext(
+                context=SimpleNamespace(csv=self.catalog),
+                tool_name="search_csv",
+                tool_call_id="fixture",
+                tool_arguments=args,
+            )
+            result = await search_csv.on_invoke_tool(context, args)
+            return [d["version"] for d in json.loads(str(result))["datasets"]]
+
+        found = asyncio.run(invoke(None))
+        self.assertIn(self.version, found)
+        for text in ("None", "null", ""):
+            with self.subTest(filename=text):
+                self.assertEqual(asyncio.run(invoke(text)), found)
+        self.assertEqual(asyncio.run(invoke("no_such_file.csv")), [])
 
     def test_enrichment(self):
         response = SimpleNamespace(

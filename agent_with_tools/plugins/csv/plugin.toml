@@ -1,6 +1,7 @@
 name = "csv"
 kind = "tool"
 entry = "agent_with_tools.plugins.csv:plugin"
+state_dir = "agent_with_tools.plugins.csv:state_dir"
 
 [tools.search_csv]
 writes = false

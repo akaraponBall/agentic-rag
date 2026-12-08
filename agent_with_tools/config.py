@@ -10,6 +10,12 @@ DGX_ENDPOINT = "http://10.10.10.187:4000/v1"
 OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1"
 
 
+def local_principal() -> str:
+    # Windows has no POSIX UID; its account name (from the OS, not env vars) stands in.
+    getuid = getattr(os, "getuid", None)
+    return f"uid-{getuid()}" if getuid else f"user-{os.getlogin()}"
+
+
 @dataclass(frozen=True)
 class Settings:
     endpoint: str

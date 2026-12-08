@@ -16,9 +16,38 @@ from ..prompts import (
     JOB_WORKER_INSTRUCTIONS,
     START_BACKGROUND_JOB_DESCRIPTION,
 )
-from .limits import MIN_OUTPUT_TOKENS, ToolCallLimit
+from .limits import JOB_MIN_OUTPUT_TOKENS, ToolCallLimit
 
 JOB_TIMEOUT = 600  # seconds; a placeholder from the POC spec
+RESULT_PREVIEW_CHARS = 300
+
+
+class JobHooks(ToolCallLimit):
+    def __init__(self, max_tool_calls, logger, job_id):
+        super().__init__(max_tool_calls)
+        self.logger, self.job_id = logger, job_id
+
+    async def on_tool_start(self, context, agent, tool):
+        await super().on_tool_start(context, agent, tool)
+        arguments = getattr(context, "tool_arguments", None)
+        self.logger.info(
+            f"[job {self.job_id} · {agent.name}] {tool.name}({arguments})",
+            extra={
+                "event": "job_tool_call",
+                "data": {"job_id": self.job_id, "agent": agent.name, "name": tool.name},
+                "console": True,
+            },
+        )
+
+    async def on_tool_end(self, context, agent, tool, result):
+        self.logger.info(
+            f"[job {self.job_id} · {tool.name} returned] {str(result)[:RESULT_PREVIEW_CHARS]}",
+            extra={
+                "event": "job_tool_result",
+                "data": {"job_id": self.job_id, "name": tool.name},
+                "console": True,
+            },
+        )
 
 
 class Plan(BaseModel):
@@ -68,7 +97,9 @@ class Jobs:
         main = ctx.agent
         settings = main.model_settings.resolve(
             ModelSettings(
-                max_tokens=max(main.model_settings.max_tokens or 0, MIN_OUTPUT_TOKENS)
+                max_tokens=max(
+                    main.model_settings.max_tokens or 0, JOB_MIN_OUTPUT_TOKENS
+                )
             )
         )
         # Same model object as the chat, so the API fallback is not probed again.
@@ -96,7 +127,7 @@ class Jobs:
                 context=ctx.context,
                 max_turns=self.max_turns,
                 # A fresh limit per run, without the chat's console activity.
-                hooks=ToolCallLimit(self.max_tool_calls),
+                hooks=JobHooks(self.max_tool_calls, self.logger, job.id),
                 session_id=self.session_key(),
             )
 

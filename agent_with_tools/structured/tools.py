@@ -14,6 +14,9 @@ from .query import Query, QueryError, execute
 
 @function_tool(description_override=SEARCH_CSV_DESCRIPTION)
 async def search_csv(ctx: RunContextWrapper, keywords: str, filename: str | None):
+    # Qwen sometimes writes null as the string "None", which filters out every path.
+    if filename is not None and filename.strip().lower() in {"", "none", "null"}:
+        filename = None
     datasets = await asyncio.to_thread(ctx.context.csv.search, keywords, filename)
     return json.dumps({"datasets": datasets}, ensure_ascii=False)
 

@@ -53,6 +53,8 @@ class JsonFormatter(logging.Formatter):
             data["message"] = data["message"].split("\n", 1)[0]
         elif event == "tool_result":
             data["message"] = "External tool returned."
+        elif event in {"job_tool_call", "job_tool_result"}:
+            data["message"] = f"Job tool {data['data'].get('name')}."
 
         # Bound individual fields, including unexpected error/server payloads.
         def concise(value):
