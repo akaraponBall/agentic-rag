@@ -236,6 +236,51 @@ class TrimmingTests(unittest.TestCase):
 
 
 class JobTests(unittest.TestCase):
+    def test_each_subagent_run_stops_at_the_tool_call_limit(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "articles").mkdir()
+        (root / "articles/launch.md").write_text("ZXQ9917 means violet lantern.")
+
+        def route(body):
+            system, last = body["messages"][0]["content"], body["messages"][-1]
+            if "response_format" in body:
+                return {"subtasks": ["only part"]}
+            if system.endswith(JOB_WORKER_INSTRUCTIONS):
+                return ToolCall("search_articles", {"query": "ZXQ9917"})
+            if system == JOB_SYNTHESIS_INSTRUCTIONS:
+                return "combined"
+            if last["role"] == "user":
+                return ToolCall("start_background_job", {"goal": last["content"]})
+            return "Job handed off."
+
+        with FakeModel(route) as model:
+            env = cli_env(model.url, root, MAX_TOOL_CALLS_PER_TURN="1")
+            child = start_cli(env)
+            self.addCleanup(child.kill)
+            stdout, stderr = Drain(child.stdout), Drain(child.stderr)
+            child.stdin.write("Research the part\n")
+            child.stdin.flush()
+            stdout.wait_for("job 1 done")
+            child.stdin.write("/exit\n")
+            child.stdin.close()
+            self.assertEqual(child.wait(60), 0, stdout.text + stderr.text)
+            chats = model.chats()
+        workers = [
+            body
+            for body in chats
+            if body["messages"][0]["content"].endswith(JOB_WORKER_INSTRUCTIONS)
+        ]
+        # One allowed search, then the second tool call ends the sub-agent run.
+        self.assertEqual(len(workers), 2)
+        [synthesis] = [
+            body
+            for body in chats
+            if body["messages"][0]["content"] == JOB_SYNTHESIS_INSTRUCTIONS
+        ]
+        self.assertIn("MAX_TOOL_CALLS_PER_TURN=1", str(synthesis["messages"]))
+
     def test_job_runs_read_only_subagents_in_parallel_beside_the_chat(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)

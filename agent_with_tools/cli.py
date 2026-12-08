@@ -15,7 +15,6 @@ from agents import (
     Agent,
     FunctionTool,
     ModelSettings,
-    RunHooks,
     SQLiteSession,
 )
 from agents.exceptions import ModelBehaviorError
@@ -28,6 +27,7 @@ from .articles.tools import read_article_chunk, search_articles
 from .config import Settings
 from .context import AgentContext
 from .harness.jobs import Jobs
+from .harness.limits import ToolCallLimit
 from .harness.plugins import load_plugins
 from .logging_config import close_logging, configure_logging, log_tool_call
 from .mcp_connections import connect_mcp_servers
@@ -91,13 +91,12 @@ def tool_payload(value: Any) -> dict[str, Any]:
     return value
 
 
-class Diagnostics(RunHooks[AgentContext]):
+class Diagnostics(ToolCallLimit):
     """Enforce limits and summarize results; local tools own their invocation logs."""
 
     def __init__(self, logger, settings, tool_schemas, activity=None):
+        super().__init__(getattr(settings, "max_tool_calls", 10))
         self.logger, self.settings, self.tool_schemas = logger, settings, tool_schemas
-        self.tool_calls = 0
-        self.max_tool_calls = getattr(settings, "max_tool_calls", 10)
         self.chunks = set()
         self.activity = activity or (lambda message: None)
         self.model_calls = 0
@@ -139,12 +138,7 @@ class Diagnostics(RunHooks[AgentContext]):
         )
 
     async def on_tool_start(self, context, agent, tool):
-        self.tool_calls += 1
-        if self.tool_calls > self.max_tool_calls:
-            raise RuntimeError(
-                f"Per-turn limit of {self.max_tool_calls} tool calls reached "
-                f"(MAX_TOOL_CALLS_PER_TURN={self.max_tool_calls})"
-            )
+        await super().on_tool_start(context, agent, tool)
         name = getattr(tool, "name", "")
         if name == "query_csv" and isinstance(context, ToolContext):
             self.csv_query_started[context.tool_call_id] = perf_counter()
@@ -360,6 +354,7 @@ async def run(args):
                 notify=terminal.notify,
                 logger=logger,
                 max_turns=settings.max_turns,
+                max_tool_calls=settings.max_tool_calls,
             )
             # Runs before plugins close, so a running job stops first.
             stack.push_async_callback(jobs.close)

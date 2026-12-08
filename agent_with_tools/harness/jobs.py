@@ -16,6 +16,7 @@ from ..prompts import (
     JOB_WORKER_INSTRUCTIONS,
     START_BACKGROUND_JOB_DESCRIPTION,
 )
+from .limits import ToolCallLimit
 
 JOB_TIMEOUT = 600  # seconds; a placeholder from the POC spec
 MIN_OUTPUT_TOKENS = 3000  # Qwen reasons at length; small budgets return nothing
@@ -35,11 +36,12 @@ class Job:
 
 
 class Jobs:
-    def __init__(self, tools, *, run, group, notify, logger, max_turns):
+    def __init__(self, tools, *, run, group, notify, logger, max_turns, max_tool_calls):
         # Only tools that never pause for approval: a job has nobody to ask.
         self.tools = [t for t in tools if not getattr(t, "needs_approval", False)]
         self.run, self.group, self.notify = run, group, notify
         self.logger, self.max_turns = logger, max_turns
+        self.max_tool_calls = max_tool_calls
         self.jobs: dict[str, Job] = {}
         self.tool = function_tool(
             self.start_background_job,
@@ -93,6 +95,8 @@ class Jobs:
                 text,
                 context=ctx.context,
                 max_turns=self.max_turns,
+                # A fresh limit per run, without the chat's console activity.
+                hooks=ToolCallLimit(self.max_tool_calls),
                 session_id=self.group(),
             )
 
