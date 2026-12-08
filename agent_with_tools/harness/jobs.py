@@ -36,8 +36,7 @@ class Job:
 
 class Jobs:
     def __init__(self, tools, *, run, group, notify, logger, max_turns, max_tool_calls):
-        # Only tools that never pause for approval: a job has nobody to ask.
-        self.tools = [t for t in tools if not getattr(t, "needs_approval", False)]
+        self.tools = tools  # read-only: a job has nobody to approve a write
         self.run, self.group, self.notify = run, group, notify
         self.logger, self.max_turns = logger, max_turns
         self.max_tool_calls = max_tool_calls

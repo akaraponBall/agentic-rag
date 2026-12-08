@@ -10,7 +10,7 @@ import importlib
 import tomllib
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,8 @@ class Loaded:
     tools: list[Tool]
     instructions: str = ""  # appended to the base instructions
     scope: Callable[[], Awaitable[str]] | None = None  # session-key part
+    # Names of tools the manifest marks `writes = true`; set by the loader only.
+    writes: set[str] = field(default_factory=set)
 
 
 async def load_plugins(app, stack: AsyncExitStack) -> dict[str, Loaded]:
@@ -52,5 +54,6 @@ async def load_plugins(app, stack: AsyncExitStack) -> dict[str, Loaded]:
                 raise TypeError(f"{path}: only function tools can be marked writes")
             # In place: Diagnostics and tests match tool objects by identity.
             tool.needs_approval = True
+        loaded.writes = writes
         plugins[name] = loaded
     return plugins

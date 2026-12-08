@@ -350,8 +350,15 @@ async def run(args):
                 **{name: plugin.resource for name, plugin in plugins.items()}
             )
             tools = [tool for plugin in plugins.values() for tool in plugin.tools]
+            # Sub-agents get only tools the manifests do not mark as writes.
+            read_only = [
+                tool
+                for plugin in plugins.values()
+                for tool in plugin.tools
+                if tool.name not in plugin.writes
+            ]
             jobs = Jobs(
-                tools,
+                read_only,
                 run=observability.run_turn,
                 group=lambda: session_key,
                 notify=terminal.notify,
