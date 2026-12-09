@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, Mock
 
 from agents.tool_context import ToolContext
 
-from agent_with_tools.cli import Diagnostics
-from agent_with_tools.context import AgentContext
+from agent_with_tools.harness.context import AgentContext
+from agent_with_tools.harness.diagnostics import Diagnostics
 from agent_with_tools.plugins.articles.tools import (
     read_article_chunk,
     search_articles,

@@ -15,8 +15,9 @@ from agents.items import ModelResponse
 from agents.usage import Usage
 from openai import APITimeoutError
 
-from agent_with_tools.cli import Diagnostics, log_turn_error
-from agent_with_tools.logging_config import close_logging, configure_logging
+from agent_with_tools.harness.diagnostics import Diagnostics
+from agent_with_tools.harness.logging_config import close_logging, configure_logging
+from agent_with_tools.harness.turn import log_turn_error
 from agent_with_tools.plugins.articles.tools import (
     read_article_chunk,
     search_articles,

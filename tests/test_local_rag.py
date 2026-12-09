@@ -28,11 +28,12 @@ from fastembed import SparseTextEmbedding
 from openai import APITimeoutError, AuthenticationError, BadRequestError
 
 from agent_with_tools import cli
-from agent_with_tools.cli import tool_payload
-from agent_with_tools.config import ROOT, Settings
-from agent_with_tools.context import AgentContext
-from agent_with_tools.logging_config import close_logging, configure_logging
-from agent_with_tools.mcp_connections import connect_mcp_servers
+from agent_with_tools.harness import turn
+from agent_with_tools.harness.config import ROOT, Settings
+from agent_with_tools.harness.context import AgentContext
+from agent_with_tools.harness.diagnostics import tool_payload
+from agent_with_tools.harness.logging_config import close_logging, configure_logging
+from agent_with_tools.harness.mcp_connections import connect_mcp_servers
 from agent_with_tools.plugins import articles as articles_plugin
 from agent_with_tools.plugins.articles.store import KnowledgeStore, chunk_text
 from agent_with_tools.plugins.articles.tools import (
@@ -98,8 +99,8 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(cli, "connect_mcp_servers", return_value=servers),
                 patch.object(cli, "SQLiteSession", return_value=session),
                 patch.object(cli, "AsyncOpenAI"),
-                patch.object(cli, "ModelCaller"),
-                patch.object(cli, "Agent") as agent_factory,
+                patch.object(turn, "ModelCaller"),
+                patch.object(turn, "Agent") as agent_factory,
                 patch.object(
                     ingest_articles,
                     "on_invoke_tool",

@@ -46,9 +46,9 @@ the optional CSV catalog. Startup ingestion receives the article store directly.
 | [`cli.py`](../agent_with_tools/cli.py), [`terminal.py`](../agent_with_tools/terminal.py) | Startup, SDK loop, limits, rollback, terminal interaction, and shutdown. |
 | [`articles/`](../agent_with_tools/plugins/articles/) | Article ingestion, stable document IDs, index metadata, English–Thai BM25, and SDK retrieval tools. |
 | [`structured/`](../agent_with_tools/plugins/csv/) | CSV parsing, versioned SQLite catalog, lexical discovery, enrichment, SQL compilation, and SDK query tools. |
-| [`model.py`](../agent_with_tools/model.py), [`config.py`](../agent_with_tools/config.py), [`context.py`](../agent_with_tools/context.py) | Model API compatibility, validated settings, and shared tool context. |
-| [`prompts.py`](../agent_with_tools/prompts.py) | Agent and CSV enrichment prompts, tool descriptions, and tool argument guidance. |
-| [`mcp_connections.py`](../agent_with_tools/mcp_connections.py), [`logging_config.py`](../agent_with_tools/logging_config.py), [`observability.py`](../agent_with_tools/observability.py) | External tools, local diagnostics, and trace export. |
+| [`model.py`](../agent_with_tools/harness/model.py), [`config.py`](../agent_with_tools/harness/config.py), [`context.py`](../agent_with_tools/harness/context.py) | Model API compatibility, validated settings, and shared tool context. |
+| [`prompts.py`](../agent_with_tools/harness/prompts.py) | Agent and CSV enrichment prompts, tool descriptions, and tool argument guidance. |
+| [`mcp_connections.py`](../agent_with_tools/harness/mcp_connections.py), [`logging_config.py`](../agent_with_tools/harness/logging_config.py), [`observability.py`](../agent_with_tools/harness/observability.py) | External tools, local diagnostics, and trace export. |
 
 ## Tool surface
 

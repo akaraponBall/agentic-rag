@@ -14,10 +14,11 @@ from types import SimpleNamespace
 from agents import Agent, ModelSettings
 from openai import AsyncOpenAI
 
-from agent_with_tools.cli import Diagnostics, tool_payload
-from agent_with_tools.config import Settings, local_principal
-from agent_with_tools.model import ModelCaller
-from agent_with_tools.observability import Observability
+from agent_with_tools.harness.config import Settings, local_principal
+from agent_with_tools.harness.diagnostics import Diagnostics, tool_payload
+from agent_with_tools.harness.model import ModelCaller
+from agent_with_tools.harness.observability import Observability
+from agent_with_tools.harness.prompts import INSTRUCTIONS
 from agent_with_tools.plugins.csv.catalog import (
     REVISION,
     Catalog,
@@ -26,7 +27,6 @@ from agent_with_tools.plugins.csv.catalog import (
 from agent_with_tools.plugins.csv.enrichment import enrich
 from agent_with_tools.plugins.csv.prompts import CSV_INSTRUCTIONS
 from agent_with_tools.plugins.csv.tools import TOOLS
-from agent_with_tools.prompts import INSTRUCTIONS
 
 CASES = [
     (

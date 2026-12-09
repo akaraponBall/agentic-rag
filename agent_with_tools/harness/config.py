@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from openai.types.shared.reasoning_effort import ReasoningEffort
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 DGX_ENDPOINT = "http://10.10.10.187:4000/v1"
 OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1"
 

@@ -1,4 +1,4 @@
-"""Small presentation layer; conversation state and diagnostics stay in the CLI."""
+"""Small presentation layer; conversation state and diagnostics stay in the harness."""
 
 import asyncio
 import os
@@ -12,10 +12,11 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
 from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.styles import Style
-from rich.console import Console
 from rich.live import Live
 from rich.panel import Panel
 from rich.text import Text
+
+from .harness.logging_config import console
 
 COMMANDS = (
     "/help",
@@ -33,20 +34,6 @@ HELP = (
     "\n/activity toggles progress · /activity last replays it · Ctrl+T toggles during a turn"
     "\n/jobs lists background jobs · /job <id> shows a job's result"
 )
-
-
-def console(*, stderr=False):
-    stream = sys.stderr if stderr else sys.stdout
-    # Explicitly suppress ANSI on redirected streams, even with FORCE_COLOR set.
-    return Console(
-        file=stream,
-        force_terminal=stream.isatty(),
-        color_system=None
-        if "NO_COLOR" in os.environ or not stream.isatty()
-        else "auto",
-        markup=False,
-        highlight=False,
-    )
 
 
 class Terminal:

@@ -10,7 +10,7 @@ from agents import Agent, ModelSettings, RunConfig, Runner, SQLiteSession, funct
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI, NotFoundError
 from openai.types.shared import Reasoning
 
-from agent_with_tools.model import ModelCaller
+from agent_with_tools.harness.model import ModelCaller
 
 
 def response_output(output):

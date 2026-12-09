@@ -20,15 +20,15 @@ from fake_model import (
     start_cli,
 )
 
-from agent_with_tools.config import local_principal
-from agent_with_tools.plugins.csv.prompts import CSV_INSTRUCTIONS
-from agent_with_tools.plugins.notes.prompts import NOTES_INSTRUCTIONS
-from agent_with_tools.prompts import (
+from agent_with_tools.harness.config import local_principal
+from agent_with_tools.harness.prompts import (
     INSTRUCTIONS,
     JOB_SYNTHESIS_INSTRUCTIONS,
     JOB_WORKER_INSTRUCTIONS,
     REJECTED_TOOL_MESSAGE,
 )
+from agent_with_tools.plugins.csv.prompts import CSV_INSTRUCTIONS
+from agent_with_tools.plugins.notes.prompts import NOTES_INSTRUCTIONS
 
 FIXTURES = ROOT / "evaluations/structured/fixtures"
 ARTICLE_TOOLS = {"search_articles", "read_article_chunk"}

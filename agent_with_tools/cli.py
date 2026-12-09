@@ -2,256 +2,30 @@ import argparse
 import asyncio
 import getpass
 import io
-import json
-import math
 import os
 import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
-from typing import Any
 
 from agents import (
-    Agent,
-    FunctionTool,
-    ModelSettings,
     SQLiteSession,
 )
-from agents.exceptions import ModelBehaviorError
-from agents.tool_context import ToolContext
-from openai import APITimeoutError, AsyncOpenAI
-from openai.types.shared import Reasoning
+from openai import AsyncOpenAI
 from rich.text import Text
 
-from .config import Settings, local_principal
-from .context import AgentContext
+from .harness.config import Settings, local_principal
+from .harness.context import AgentContext
+from .harness.diagnostics import Diagnostics
 from .harness.jobs import Jobs
-from .harness.limits import MIN_OUTPUT_TOKENS, ToolCallLimit
+from .harness.logging_config import close_logging, configure_logging
+from .harness.mcp_connections import connect_mcp_servers
+from .harness.observability import Observability
 from .harness.plugins import load_plugins, plugin_state_dir
-from .logging_config import close_logging, configure_logging, log_tool_call
-from .mcp_connections import connect_mcp_servers
-from .model import ModelCaller
-from .observability import Observability
-from .prompts import INSTRUCTIONS, REJECTED_TOOL_MESSAGE
+from .harness.prompts import INSTRUCTIONS
+from .harness.turn import build_agent, list_tool_schemas, run_question
 from .terminal import HELP, Terminal
-
-
-def log_turn_error(logger, error, settings, log_path, *, turn_timed_out=False):
-    """Explain turn failures without confusing request and overall deadlines."""
-    detail = str(error).strip()
-    if turn_timed_out:
-        reason = (
-            f"Turn exceeded TURN_TIMEOUT={settings.timeout:g} seconds across model "
-            "requests and tool executions."
-        )
-    elif isinstance(error, APITimeoutError):
-        reason = "Model API request timed out before completing."
-    elif isinstance(error, ModelBehaviorError) and "max_output_tokens" in detail:
-        reason = (
-            "Model response was incomplete because it reached its output-token "
-            f"limit (OUTPUT_TOKENS_PER_TURN={settings.output_tokens}, per response)."
-        )
-    elif isinstance(error, TimeoutError):
-        reason = "An operation timed out before the overall turn deadline expired."
-    elif isinstance(error, asyncio.CancelledError):
-        reason = "Turn was cancelled."
-    else:
-        reason = detail or "No additional error details were provided."
-    if detail and detail != reason:
-        reason += f" Details: {detail}"
-    logger.exception(
-        f"[error] {type(error).__name__}: {reason}\n"
-        f"Failed turn removed from memory. Details: {log_path}",
-        extra={
-            "event": "turn_error",
-            "console": True,
-            "data": {
-                "error_type": type(error).__name__,
-                "reason": reason,
-                "turn_timed_out": turn_timed_out,
-            },
-        },
-    )
-
-
-def tool_payload(value: Any) -> dict[str, Any]:
-    """MCP/SDK versions can wrap JSON in one text block or a block array."""
-    if isinstance(value, str):
-        return tool_payload(json.loads(value))
-    if isinstance(value, list):
-        if len(value) != 1:
-            raise ValueError("Expected one JSON text block")
-        return tool_payload(value[0])
-    if isinstance(value, dict) and value.get("type") == "text":
-        return tool_payload(value["text"])
-    if not isinstance(value, dict):
-        raise TypeError("Expected an object tool payload")
-    return value
-
-
-class Diagnostics(ToolCallLimit):
-    """Enforce limits and summarize results."""
-
-    def __init__(self, logger, settings, tool_schemas, activity=None, self_logged=()):
-        super().__init__(getattr(settings, "max_tool_calls", 10))
-        self.logger, self.settings, self.tool_schemas = logger, settings, tool_schemas
-        self.self_logged = set(self_logged)
-        self.chunks = set()
-        self.activity = activity or (lambda message: None)
-        self.model_calls = 0
-        self.csv_query_started: dict[str, float] = {}
-
-    async def on_llm_start(self, context, agent, system_prompt, input_items):
-        self.model_calls += 1
-        self.activity(
-            f"Model request {self.model_calls}: reviewing the question and available evidence…"
-        )
-        serialized = json.dumps(
-            {
-                "instructions": system_prompt,
-                "messages": input_items,
-                "tools": self.tool_schemas,
-            },
-            ensure_ascii=False,
-            default=str,
-        )
-        # No tokenizer is assumed for the custom local model. Never label this exact.
-        estimated = math.ceil(len(serialized.encode("utf-8")) / 3) + 128
-        if estimated + self.settings.output_tokens > self.settings.context_tokens:
-            raise RuntimeError(
-                "Estimated context exceeds the configured window. Use /reset, "
-                "a smaller retrieval limit, or configure TOTAL_CONTEXT_LENGTH to the real model limit."
-            )
-
-    async def on_llm_end(self, context, agent, response):
-        usage = response.usage
-        data = {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "total_tokens": usage.total_tokens,
-        }
-        self.logger.info(
-            f"[usage] {usage.input_tokens} input tokens, "
-            f"{usage.output_tokens} output tokens, {usage.total_tokens} total tokens.",
-            extra={"event": "token_usage", "data": data, "console": True},
-        )
-
-    async def on_tool_start(self, context, agent, tool):
-        await super().on_tool_start(context, agent, tool)
-        name = getattr(tool, "name", "")
-        if name == "query_csv" and isinstance(context, ToolContext):
-            self.csv_query_started[context.tool_call_id] = perf_counter()
-        self.activity(
-            {
-                "search_csv": "Finding CSV datasets…",
-                "inspect_csv": "Inspecting CSV columns…",
-                "query_csv": "Querying CSV records…",
-                "search_articles": "Searching internal articles…",
-                "read_article_chunk": "Reading an article passage and surrounding context…",
-                "start_background_job": "Starting a background job…",
-                "web_search_exa": "Searching the web with Exa…",
-                "web_fetch_exa": "Fetching web page content with Exa…",
-            }.get(name, "Running an external tool…")
-        )
-        if tool is not None and tool.name not in self.self_logged:
-            arguments = getattr(context, "tool_arguments", None)
-            if isinstance(arguments, (str, bytes, bytearray)):
-                try:
-                    arguments = json.loads(arguments)
-                except ValueError:
-                    pass
-            log_tool_call(self.logger, tool.name, arguments)
-
-    async def on_tool_end(self, context, agent, tool, result):
-        self.activity("Tool returned; reviewing its result…")
-        if tool.name in {"search_csv", "query_csv", "inspect_csv"}:
-            data = {"tool": tool.name}
-            if tool.name == "query_csv":
-                if isinstance(context, ToolContext):
-                    started = self.csv_query_started.pop(context.tool_call_id, None)
-                    if started is not None:
-                        data["seconds"] = perf_counter() - started
-                try:
-                    payload = tool_payload(result)
-                except (ValueError, TypeError):
-                    payload = {}
-                if "citation" in payload:
-                    data.update(
-                        version=payload["citation"]["version"],
-                        row_count=len(payload["rows"]),
-                        truncated=payload["truncated"],
-                    )
-            self.logger.info(
-                "CSV tool returned.",
-                extra={"event": "tool_result", "data": data},
-            )
-            return
-        try:
-            data = tool_payload(result)
-        except (ValueError, TypeError):
-            data = {"error_or_unparsed_result": str(result)}
-        # Only complete evidence chunks belong in the per-turn passage display.
-        chunk_fields = {"chunk_id", "source", "line_start", "line_end", "text"}
-        returned = [
-            chunk
-            for chunk in data.get("chunks", [])
-            if isinstance(chunk, dict) and chunk_fields <= chunk.keys()
-        ]
-        if "chunks" not in data or len(returned) != len(data["chunks"]):
-            displayed = {key: value for key, value in data.items() if key != "chunks"}
-            self.logger.info(
-                f"[tool result] {tool.name}: {json.dumps(displayed, ensure_ascii=False)}",
-                extra={
-                    "event": "tool_result",
-                    "data": {"tool": tool.name},
-                    "console": True,
-                },
-            )
-            if not returned:
-                return
-
-        new_chunks = []
-        for chunk in returned:
-            if chunk["chunk_id"] not in self.chunks:
-                self.chunks.add(chunk["chunk_id"])
-                new_chunks.append(chunk)
-        repeated = len(returned) - len(new_chunks)
-        message = f"[retrieved chunks] {tool.name}: {len(returned)} returned, {len(new_chunks)} new"
-        if repeated:
-            message += f", {repeated} already listed"
-        if data.get("status") not in {None, "ok", "empty"}:
-            message += f" (status: {data['status']})"
-        for chunk in new_chunks:
-            message += (
-                f"\n\n{chunk['source']} | lines {chunk['line_start']}-{chunk['line_end']}\n"
-                f"{chunk['text']}"
-            )
-        self.logger.info(
-            message,
-            extra={
-                "event": "context_chunks",
-                "data": {
-                    "tool": tool.name,
-                    "returned": len(returned),
-                    "new": len(new_chunks),
-                },
-                "console": True,
-            },
-        )
-
-    def summary(self):
-        self.logger.info(
-            f"[turn] {self.tool_calls} tool calls, {len(self.chunks)} unique chunks retrieved.",
-            extra={
-                "event": "turn_summary",
-                "data": {
-                    "tool_calls": self.tool_calls,
-                    "unique_chunks": len(self.chunks),
-                },
-                "console": True,
-            },
-        )
 
 
 async def terminal_input():
@@ -282,47 +56,6 @@ async def terminal_input():
         loop.remove_reader(sys.stdin.fileno())
 
 
-def build_agent(settings, client, logger, instructions, tools, mcp_servers):
-    return Agent[AgentContext](
-        name="local assistant",
-        instructions=instructions,
-        model=ModelCaller(
-            model=settings.model,
-            openai_client=client,
-            logger=logger,
-        ),
-        model_settings=ModelSettings(
-            max_tokens=max(settings.output_tokens, MIN_OUTPUT_TOKENS),
-            parallel_tool_calls=False,
-            reasoning=(
-                Reasoning(effort=settings.reasoning_effort)
-                if settings.reasoning_effort is not None
-                else None
-            ),
-        ),
-        tools=list(tools),
-        mcp_servers=mcp_servers,
-    )
-
-
-async def list_tool_schemas(tools, mcp_servers):
-    schemas = [
-        {
-            "name": tool.name,
-            "description": tool.description,
-            "parameters": tool.params_json_schema,
-        }
-        for tool in tools
-        if isinstance(tool, FunctionTool)
-    ]
-    for server in mcp_servers:
-        schemas.extend(
-            tool.model_dump(mode="json", by_alias=True)
-            for tool in await server.list_tools()
-        )
-    return schemas
-
-
 def local_command(question, terminal, jobs):
     """Handle a command that never reaches the model; False if `question` is not one."""
     if question == "/help":
@@ -340,112 +73,15 @@ def local_command(question, terminal, jobs):
     return True
 
 
-async def decide(interruptions, state, terminal):
-    """Approve or reject each paused tool call from the user's y/n answer."""
-    for item in interruptions:
+def confirmer(terminal):
+    """The terminal's answer to an approval: print the call, read y/n."""
+
+    async def confirm(item):
         terminal.output.print(Text(f"Approve {item.name} {item.arguments}? [y/n]"))
         answer = await terminal.ask(terminal_input)
-        if answer.strip().lower() in {"y", "yes"}:
-            state.approve(item)
-        else:
-            state.reject(
-                item,
-                rejection_message=REJECTED_TOOL_MESSAGE.format(tool=item.name),
-            )
+        return answer.strip().lower() in {"y", "yes"}
 
-
-async def run_question(
-    question,
-    submitted_at,
-    *,
-    agent,
-    context,
-    session,
-    session_key,
-    diagnostics,
-    observability,
-    terminal,
-    logger,
-    settings,
-    log_path,
-):
-    """Run one question to an answer; a failed turn leaves the session as it was."""
-    history = await session.get_items()
-    logger.info(
-        question,
-        extra={
-            "event": "user_question",
-            "data": {
-                "session_id": session_key,
-            },
-        },
-    )
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + settings.timeout
-    turn_timeout = asyncio.timeout_at(deadline)
-    status = "failed"
-    duration = None
-    state = None
-    try:
-        async with turn_timeout:
-            while True:
-                with terminal.turn_activity():
-                    result = await observability.run_turn(
-                        agent,
-                        question,
-                        state=state,
-                        context=context,
-                        session=session,
-                        hooks=diagnostics,
-                        max_turns=settings.max_turns,
-                        session_id=session_key,
-                    )
-                if not result.interruptions:
-                    break
-                state = result.to_state()
-                # The user's decision time is outside the turn budget.
-                paused = loop.time()
-                turn_timeout.reschedule(None)
-                await decide(result.interruptions, state, terminal)
-                deadline += loop.time() - paused
-                turn_timeout.reschedule(deadline)
-        duration = perf_counter() - submitted_at
-        status = "completed"
-        logger.info(
-            str(result.final_output),
-            extra={
-                "event": "answer",
-                "console": True,
-            },
-        )
-    except (Exception, asyncio.CancelledError) as error:
-        duration = perf_counter() - submitted_at
-        status = "cancelled" if isinstance(error, asyncio.CancelledError) else "failed"
-        await session.clear_session()
-        await session.add_items(history)
-        log_turn_error(
-            logger,
-            error,
-            settings,
-            log_path,
-            turn_timed_out=turn_timeout.expired(),
-        )
-        if isinstance(error, asyncio.CancelledError):
-            raise
-    finally:
-        logger.info(
-            f"Response time: {duration:.2f} s"
-            if status == "completed"
-            else f"Elapsed time ({status}): {duration:.2f} s",
-            extra={
-                "event": "turn_duration",
-                "data": {
-                    "duration_seconds": duration,
-                    "status": status,
-                },
-            },
-        )
-        diagnostics.summary()
+    return confirm
 
 
 async def run(args):
@@ -587,7 +223,8 @@ async def run(args):
                     session_key=session_key,
                     diagnostics=diagnostics,
                     observability=observability,
-                    terminal=terminal,
+                    activity=terminal.turn_activity,
+                    confirm=confirmer(terminal),
                     logger=logger,
                     settings=settings,
                     log_path=log_path,

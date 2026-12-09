@@ -10,13 +10,13 @@ from agents import ModelSettings, function_tool
 from agents.tool_context import ToolContext
 from pydantic import BaseModel
 
-from ..prompts import (
+from .limits import JOB_MIN_OUTPUT_TOKENS, ToolCallLimit
+from .prompts import (
     JOB_PLANNER_INSTRUCTIONS,
     JOB_SYNTHESIS_INSTRUCTIONS,
     JOB_WORKER_INSTRUCTIONS,
     START_BACKGROUND_JOB_DESCRIPTION,
 )
-from .limits import JOB_MIN_OUTPUT_TOKENS, ToolCallLimit
 
 JOB_TIMEOUT = 600  # seconds; a placeholder from the POC spec
 RESULT_PREVIEW_CHARS = 300

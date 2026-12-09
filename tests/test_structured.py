@@ -12,8 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from agent_with_tools import config as config_module
-from agent_with_tools.config import local_principal
+from agent_with_tools.harness import config as config_module
+from agent_with_tools.harness.config import local_principal
 from agent_with_tools.plugins.csv.catalog import Catalog, scan
 from agent_with_tools.plugins.csv.enrichment import enrich, validate_terms
 from agent_with_tools.plugins.csv.parser import Records
@@ -304,6 +304,7 @@ class CatalogTests(unittest.TestCase):
         )
 
         from agent_with_tools import cli
+        from agent_with_tools.harness.diagnostics import tool_payload
         from agent_with_tools.plugins import articles as articles_plugin
         from agent_with_tools.plugins.articles.tools import ingest_articles
 
@@ -348,12 +349,12 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(msg["content"], questions[len(results)])
                 tool, args = "search_csv", {"keywords": "rain_24h_mm", "filename": None}
             elif step == 1:
-                entry = cli.tool_payload(msg["content"])["datasets"][0]
+                entry = tool_payload(msg["content"])["datasets"][0]
                 self.assertEqual(entry["path"], "export_11.csv")
                 version = entry["version"]
                 tool, args = "inspect_csv", {"version": version}
             elif step == 2:
-                schema = cli.tool_payload(msg["content"])
+                schema = tool_payload(msg["content"])
                 self.assertEqual(schema["columns"][-1]["units"], ["mm"])
                 tool, args = (
                     "query_csv",
@@ -365,7 +366,7 @@ class CatalogTests(unittest.TestCase):
                     },
                 )
             else:
-                result = cli.tool_payload(msg["content"])
+                result = tool_payload(msg["content"])
                 results.append(result)
             if step < 3:
                 message = {

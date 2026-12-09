@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from agent_with_tools.config import Settings
+from agent_with_tools.harness.config import Settings
 from agent_with_tools.plugins.articles.lexical import BilingualBM25, lexical_identity
 from agent_with_tools.plugins.articles.store import KnowledgeStore
 

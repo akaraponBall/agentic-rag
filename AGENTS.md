@@ -10,7 +10,7 @@ CLI turns when configured. Start with the [README](README.md) to run the app.
 
 | Path | What to look for |
 | --- | --- |
-| [`agent_with_tools/`](agent_with_tools/) | Shared application code and [model instructions](agent_with_tools/prompts.py). Start at [`cli.py`](agent_with_tools/cli.py) for the agent loop, [`articles/`](agent_with_tools/plugins/articles/) for article ingestion and retrieval, or [`structured/`](agent_with_tools/plugins/csv/) for CSV handling. |
+| [`agent_with_tools/`](agent_with_tools/) | Shared application code and [model instructions](agent_with_tools/harness/prompts.py). Start at [`cli.py`](agent_with_tools/cli.py) for the agent loop, [`articles/`](agent_with_tools/plugins/articles/) for article ingestion and retrieval, or [`structured/`](agent_with_tools/plugins/csv/) for CSV handling. |
 | [`articles/`](articles/) | Source documents indexed for article search. |
 | [`structured_data/`](structured_data/) | CSV inputs imported at startup by default. |
 | [`tests/`](tests/) | Automated tests for application behavior and integrations. |

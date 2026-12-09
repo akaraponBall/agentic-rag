@@ -14,7 +14,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
-from agent_with_tools.logging_config import close_logging, configure_logging
+from agent_with_tools.harness.logging_config import close_logging, configure_logging
 from agent_with_tools.terminal import Terminal
 
 

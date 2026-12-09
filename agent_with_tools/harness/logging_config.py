@@ -3,17 +3,32 @@
 import hashlib
 import json
 import logging
+import os
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from rich.console import Console
 from rich.markdown import Markdown
 from rich.text import Text
 
-from .terminal import console
-
 BANGKOK = ZoneInfo("Asia/Bangkok")
+
+
+def console(*, stderr=False):
+    stream = sys.stderr if stderr else sys.stdout
+    # Explicitly suppress ANSI on redirected streams, even with FORCE_COLOR set.
+    return Console(
+        file=stream,
+        force_terminal=stream.isatty(),
+        color_system=None
+        if "NO_COLOR" in os.environ or not stream.isatty()
+        else "auto",
+        markup=False,
+        highlight=False,
+    )
 
 
 class JsonFormatter(logging.Formatter):

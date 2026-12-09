@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agent_with_tools.config import Settings
+from agent_with_tools.harness.config import Settings
 
 
 class ConfigTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class ConfigTests(unittest.TestCase):
             patch.dict(
                 os.environ, {"LLM_SERVER": "http://fixture/v1", **overrides}, clear=True
             ),
-            patch("agent_with_tools.config.load_dotenv"),
+            patch("agent_with_tools.harness.config.load_dotenv"),
         ):
             return Settings.load()
 
@@ -122,7 +122,7 @@ class ConfigTests(unittest.TestCase):
             env["REASONING_EFFORT"] = value
         with (
             patch.dict(os.environ, env, clear=True),
-            patch("agent_with_tools.config.load_dotenv"),
+            patch("agent_with_tools.harness.config.load_dotenv"),
         ):
             return Settings.load()
 
@@ -151,7 +151,7 @@ class ConfigTests(unittest.TestCase):
             )
             with (
                 patch.dict(os.environ, {}, clear=True),
-                patch("agent_with_tools.config.ROOT", root),
+                patch("agent_with_tools.harness.config.ROOT", root),
             ):
                 settings = Settings.load()
                 self.assertEqual(settings.reasoning_effort, "high")
@@ -175,7 +175,7 @@ class ConfigTests(unittest.TestCase):
                     },
                     clear=True,
                 ),
-                patch("agent_with_tools.config.ROOT", root),
+                patch("agent_with_tools.harness.config.ROOT", root),
             ):
                 settings = Settings.load()
                 self.assertEqual(settings.reasoning_effort, "low")

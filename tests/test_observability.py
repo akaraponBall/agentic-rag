@@ -15,10 +15,10 @@ from langfuse import Langfuse
 from openai import AsyncOpenAI
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from agent_with_tools.config import Settings
-from agent_with_tools.logging_config import close_logging, configure_logging
-from agent_with_tools.model import ModelCaller
-from agent_with_tools.observability import Observability
+from agent_with_tools.harness.config import Settings
+from agent_with_tools.harness.logging_config import close_logging, configure_logging
+from agent_with_tools.harness.model import ModelCaller
+from agent_with_tools.harness.observability import Observability
 
 
 class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
@@ -163,7 +163,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
         }
         with (
             patch.dict(os.environ, env, clear=True),
-            patch("agent_with_tools.config.load_dotenv"),
+            patch("agent_with_tools.harness.config.load_dotenv"),
             patch("langfuse.Langfuse", side_effect=make_client),
         ):
             settings = Settings.load()
