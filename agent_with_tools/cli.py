@@ -281,6 +281,172 @@ async def terminal_input():
         loop.remove_reader(sys.stdin.fileno())
 
 
+def build_agent(settings, client, logger, instructions, tools, mcp_servers):
+    return Agent[AgentContext](
+        name="local assistant",
+        instructions=instructions,
+        model=ModelCaller(
+            model=settings.model,
+            openai_client=client,
+            logger=logger,
+        ),
+        model_settings=ModelSettings(
+            max_tokens=max(settings.output_tokens, MIN_OUTPUT_TOKENS),
+            parallel_tool_calls=False,
+            reasoning=(
+                Reasoning(effort=settings.reasoning_effort)
+                if settings.reasoning_effort is not None
+                else None
+            ),
+        ),
+        tools=list(tools),
+        mcp_servers=mcp_servers,
+    )
+
+
+async def list_tool_schemas(tools, mcp_servers):
+    schemas = [
+        {
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": tool.params_json_schema,
+        }
+        for tool in tools
+        if isinstance(tool, FunctionTool)
+    ]
+    for server in mcp_servers:
+        schemas.extend(
+            tool.model_dump(mode="json", by_alias=True)
+            for tool in await server.list_tools()
+        )
+    return schemas
+
+
+def local_command(question, terminal, jobs):
+    """Handle a command that never reaches the model; False if `question` is not one."""
+    if question == "/help":
+        terminal.output.print(HELP)
+    elif question == "/clear":
+        terminal.clear()
+    elif question.split(maxsplit=1)[0] == "/activity":
+        terminal.activity_command(question)
+    elif question == "/jobs" or question.split(maxsplit=1)[0] == "/job":
+        terminal.output.print(jobs.command(question), soft_wrap=True)
+    elif question.startswith("/") and question != "/reset":
+        terminal.output.print("Unknown command. Use /help for available commands.")
+    else:
+        return False
+    return True
+
+
+async def decide(interruptions, state, terminal):
+    """Approve or reject each paused tool call from the user's y/n answer."""
+    for item in interruptions:
+        terminal.output.print(Text(f"Approve {item.name} {item.arguments}? [y/n]"))
+        answer = await terminal.ask(terminal_input)
+        if answer.strip().lower() in {"y", "yes"}:
+            state.approve(item)
+        else:
+            state.reject(
+                item,
+                rejection_message=REJECTED_TOOL_MESSAGE.format(tool=item.name),
+            )
+
+
+async def run_question(
+    question,
+    submitted_at,
+    *,
+    agent,
+    context,
+    session,
+    session_key,
+    diagnostics,
+    observability,
+    terminal,
+    logger,
+    settings,
+    log_path,
+):
+    """Run one question to an answer; a failed turn leaves the session as it was."""
+    history = await session.get_items()
+    logger.info(
+        question,
+        extra={
+            "event": "user_question",
+            "data": {
+                "session_id": session_key,
+            },
+        },
+    )
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.timeout
+    turn_timeout = asyncio.timeout_at(deadline)
+    status = "failed"
+    duration = None
+    state = None
+    try:
+        async with turn_timeout:
+            while True:
+                with terminal.turn_activity():
+                    result = await observability.run_turn(
+                        agent,
+                        question,
+                        state=state,
+                        context=context,
+                        session=session,
+                        hooks=diagnostics,
+                        max_turns=settings.max_turns,
+                        session_id=session_key,
+                    )
+                if not result.interruptions:
+                    break
+                state = result.to_state()
+                # The user's decision time is outside the turn budget.
+                paused = loop.time()
+                turn_timeout.reschedule(None)
+                await decide(result.interruptions, state, terminal)
+                deadline += loop.time() - paused
+                turn_timeout.reschedule(deadline)
+        duration = perf_counter() - submitted_at
+        status = "completed"
+        logger.info(
+            str(result.final_output),
+            extra={
+                "event": "answer",
+                "console": True,
+            },
+        )
+    except (Exception, asyncio.CancelledError) as error:
+        duration = perf_counter() - submitted_at
+        status = "cancelled" if isinstance(error, asyncio.CancelledError) else "failed"
+        await session.clear_session()
+        await session.add_items(history)
+        log_turn_error(
+            logger,
+            error,
+            settings,
+            log_path,
+            turn_timed_out=turn_timeout.expired(),
+        )
+        if isinstance(error, asyncio.CancelledError):
+            raise
+    finally:
+        logger.info(
+            f"Response time: {duration:.2f} s"
+            if status == "completed"
+            else f"Elapsed time ({status}): {duration:.2f} s",
+            extra={
+                "event": "turn_duration",
+                "data": {
+                    "duration_seconds": duration,
+                    "status": status,
+                },
+            },
+        )
+        diagnostics.summary()
+
+
 async def run(args):
     settings = Settings.load()
     principal = local_principal()
@@ -368,20 +534,7 @@ async def run(args):
             mcp_servers = await stack.enter_async_context(
                 connect_mcp_servers(args.mcp_config, logger)
             )
-            tool_schemas = [
-                {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.params_json_schema,
-                }
-                for tool in tools
-                if isinstance(tool, FunctionTool)
-            ]
-            for server in mcp_servers:
-                tool_schemas.extend(
-                    tool.model_dump(mode="json", by_alias=True)
-                    for tool in await server.list_tools()
-                )
+            tool_schemas = await list_tool_schemas(tools, mcp_servers)
             session_key = await scoped_key()
             session = SQLiteSession(
                 session_key, db_path=local_state / "conversations.sqlite3"
@@ -395,25 +548,8 @@ async def run(args):
                     "data": {"session_id": session_key},
                 },
             )
-            agent = Agent[AgentContext](
-                name="local assistant",
-                instructions=instructions,
-                model=ModelCaller(
-                    model=settings.model,
-                    openai_client=client,
-                    logger=logger,
-                ),
-                model_settings=ModelSettings(
-                    max_tokens=max(settings.output_tokens, MIN_OUTPUT_TOKENS),
-                    parallel_tool_calls=False,
-                    reasoning=(
-                        Reasoning(effort=settings.reasoning_effort)
-                        if settings.reasoning_effort is not None
-                        else None
-                    ),
-                ),
-                tools=list(tools),
-                mcp_servers=mcp_servers,
+            agent = build_agent(
+                settings, client, logger, instructions, tools, mcp_servers
             )
             while True:
                 line = await terminal.ask(terminal_input)
@@ -421,24 +557,7 @@ async def run(args):
                 if not line or line.strip().lower() in {"/exit", "/quit"}:
                     break
                 question = line.strip()
-                if not question:
-                    continue
-                if question == "/help":
-                    terminal.output.print(HELP)
-                    continue
-                if question == "/clear":
-                    terminal.clear()
-                    continue
-                if question.split(maxsplit=1)[0] == "/activity":
-                    terminal.activity_command(question)
-                    continue
-                if question == "/jobs" or question.split(maxsplit=1)[0] == "/job":
-                    terminal.output.print(jobs.command(question), soft_wrap=True)
-                    continue
-                if question.startswith("/") and question != "/reset":
-                    terminal.output.print(
-                        "Unknown command. Use /help for available commands."
-                    )
+                if not question or local_command(question, terminal, jobs):
                     continue
                 # Plugin scopes change the key when data or access changes.
                 if (key := await scoped_key()) != session_key:
@@ -455,102 +574,23 @@ async def run(args):
                         extra={"event": "session_reset", "console": True},
                     )
                     continue
-                history = await session.get_items()
                 diagnostics = Diagnostics(
                     logger, settings, tool_schemas, terminal.activity, self_logged
                 )
-                logger.info(
+                await run_question(
                     question,
-                    extra={
-                        "event": "user_question",
-                        "data": {
-                            "session_id": session_key,
-                        },
-                    },
+                    submitted_at,
+                    agent=agent,
+                    context=context,
+                    session=session,
+                    session_key=session_key,
+                    diagnostics=diagnostics,
+                    observability=observability,
+                    terminal=terminal,
+                    logger=logger,
+                    settings=settings,
+                    log_path=log_path,
                 )
-                loop = asyncio.get_running_loop()
-                deadline = loop.time() + settings.timeout
-                turn_timeout = asyncio.timeout_at(deadline)
-                status = "failed"
-                duration = None
-                state = None
-                try:
-                    async with turn_timeout:
-                        while True:
-                            with terminal.turn_activity():
-                                result = await observability.run_turn(
-                                    agent,
-                                    question,
-                                    state=state,
-                                    context=context,
-                                    session=session,
-                                    hooks=diagnostics,
-                                    max_turns=settings.max_turns,
-                                    session_id=session_key,
-                                )
-                            if not result.interruptions:
-                                break
-                            state = result.to_state()
-                            # The user's decision time is outside the turn budget.
-                            paused = loop.time()
-                            turn_timeout.reschedule(None)
-                            for item in result.interruptions:
-                                terminal.output.print(
-                                    Text(f"Approve {item.name} {item.arguments}? [y/n]")
-                                )
-                                answer = await terminal.ask(terminal_input)
-                                if answer.strip().lower() in {"y", "yes"}:
-                                    state.approve(item)
-                                else:
-                                    state.reject(
-                                        item,
-                                        rejection_message=REJECTED_TOOL_MESSAGE.format(
-                                            tool=item.name
-                                        ),
-                                    )
-                            deadline += loop.time() - paused
-                            turn_timeout.reschedule(deadline)
-                    duration = perf_counter() - submitted_at
-                    status = "completed"
-                    logger.info(
-                        str(result.final_output),
-                        extra={
-                            "event": "answer",
-                            "console": True,
-                        },
-                    )
-                except (Exception, asyncio.CancelledError) as error:
-                    duration = perf_counter() - submitted_at
-                    status = (
-                        "cancelled"
-                        if isinstance(error, asyncio.CancelledError)
-                        else "failed"
-                    )
-                    await session.clear_session()
-                    await session.add_items(history)
-                    log_turn_error(
-                        logger,
-                        error,
-                        settings,
-                        log_path,
-                        turn_timed_out=turn_timeout.expired(),
-                    )
-                    if isinstance(error, asyncio.CancelledError):
-                        raise
-                finally:
-                    logger.info(
-                        f"Response time: {duration:.2f} s"
-                        if status == "completed"
-                        else f"Elapsed time ({status}): {duration:.2f} s",
-                        extra={
-                            "event": "turn_duration",
-                            "data": {
-                                "duration_seconds": duration,
-                                "status": status,
-                            },
-                        },
-                    )
-                    diagnostics.summary()
     except asyncio.CancelledError:
         logger.info("Session interrupted.", extra={"event": "session_interrupted"})
         raise
