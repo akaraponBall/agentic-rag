@@ -15,6 +15,18 @@ class MCPServerOptions(TypedDict):
     tool_filter: ToolFilterStatic
 
 
+def activity_labels(config_path) -> dict[str, str]:
+    """Progress lines that each configured server's `activity` map declares."""
+    if config_path is None:
+        return {}
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    return {
+        tool: label
+        for item in config["servers"]
+        for tool, label in item.get("activity", {}).items()
+    }
+
+
 @asynccontextmanager
 async def connect_mcp_servers(config_path, logger):
     async with AsyncExitStack() as stack:

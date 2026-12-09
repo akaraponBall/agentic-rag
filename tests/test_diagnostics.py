@@ -15,8 +15,11 @@ from agents.items import ModelResponse
 from agents.usage import Usage
 from openai import APITimeoutError
 
+from agent_with_tools.harness.config import ROOT
 from agent_with_tools.harness.diagnostics import Diagnostics
 from agent_with_tools.harness.logging_config import close_logging, configure_logging
+from agent_with_tools.harness.mcp_connections import activity_labels as mcp_activity
+from agent_with_tools.harness.plugins import activity_labels as plugin_activity
 from agent_with_tools.harness.turn import log_turn_error
 from agent_with_tools.plugins.articles.tools import (
     read_article_chunk,
@@ -83,12 +86,14 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             logger, _ = configure_logging(Path(tmp), "activity")
             messages = []
+            # Labels come from the plugin manifests and the shipped Exa config.
             diagnostics = Diagnostics(
                 logger,
                 SimpleNamespace(output_tokens=100, context_tokens=32768),
                 [],
                 messages.append,
                 self_logged=SELF_LOGGED,
+                labels=plugin_activity() | mcp_activity(ROOT / "mcp.exa.json"),
             )
             try:
                 await diagnostics.on_llm_start(None, None, "instructions", [])

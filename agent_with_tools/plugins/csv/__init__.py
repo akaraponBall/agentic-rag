@@ -26,7 +26,10 @@ async def plugin(app):
         yield None
         return
     catalog = Catalog(
-        root, app.principal, catalog_path(app.settings.state, app.principal)
+        root,
+        app.principal,
+        catalog_path(app.settings.state, app.principal),
+        app.logger,
     )
     with app.busy("Preparing CSV datasets…"):
         await asyncio.to_thread(catalog.prepare, paths, app.logger)

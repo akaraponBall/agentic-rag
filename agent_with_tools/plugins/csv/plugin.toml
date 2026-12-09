@@ -5,9 +5,15 @@ state_dir = "agent_with_tools.plugins.csv:state_dir"
 
 [tools.search_csv]
 writes = false
+logs_results = true
+activity = "Finding CSV datasets…"
 
 [tools.inspect_csv]
 writes = false
+logs_results = true
+activity = "Inspecting CSV columns…"
 
 [tools.query_csv]
 writes = false
+logs_results = true
+activity = "Querying CSV records…"

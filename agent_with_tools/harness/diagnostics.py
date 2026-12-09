@@ -2,10 +2,7 @@
 
 import json
 import math
-from time import perf_counter
 from typing import Any
-
-from agents.tool_context import ToolContext
 
 from .limits import ToolCallLimit
 from .logging_config import log_tool_call
@@ -27,16 +24,32 @@ def tool_payload(value: Any) -> dict[str, Any]:
 
 
 class Diagnostics(ToolCallLimit):
-    """Enforce limits and summarize results."""
+    """Enforce limits and summarize results.
 
-    def __init__(self, logger, settings, tool_schemas, activity=None, self_logged=()):
+    `labels` maps tool names to progress lines. Tools in `self_logged` log their
+    own calls, and tools in `results_logged` log their own results.
+    """
+
+    def __init__(
+        self,
+        logger,
+        settings,
+        tool_schemas,
+        activity=None,
+        self_logged=(),
+        *,
+        labels=None,
+        results_logged=(),
+    ):
         super().__init__(getattr(settings, "max_tool_calls", 10))
         self.logger, self.settings, self.tool_schemas = logger, settings, tool_schemas
         self.self_logged = set(self_logged)
+        self.results_logged = set(results_logged)
+        self.labels = {"start_background_job": "Starting a background job…"}
+        self.labels.update(labels or {})
         self.chunks = set()
         self.activity = activity or (lambda message: None)
         self.model_calls = 0
-        self.csv_query_started: dict[str, float] = {}
 
     async def on_llm_start(self, context, agent, system_prompt, input_items):
         self.model_calls += 1
@@ -76,20 +89,7 @@ class Diagnostics(ToolCallLimit):
     async def on_tool_start(self, context, agent, tool):
         await super().on_tool_start(context, agent, tool)
         name = getattr(tool, "name", "")
-        if name == "query_csv" and isinstance(context, ToolContext):
-            self.csv_query_started[context.tool_call_id] = perf_counter()
-        self.activity(
-            {
-                "search_csv": "Finding CSV datasets…",
-                "inspect_csv": "Inspecting CSV columns…",
-                "query_csv": "Querying CSV records…",
-                "search_articles": "Searching internal articles…",
-                "read_article_chunk": "Reading an article passage and surrounding context…",
-                "start_background_job": "Starting a background job…",
-                "web_search_exa": "Searching the web with Exa…",
-                "web_fetch_exa": "Fetching web page content with Exa…",
-            }.get(name, "Running an external tool…")
-        )
+        self.activity(self.labels.get(name, "Running an external tool…"))
         if tool is not None and tool.name not in self.self_logged:
             arguments = getattr(context, "tool_arguments", None)
             if isinstance(arguments, (str, bytes, bytearray)):
@@ -101,27 +101,7 @@ class Diagnostics(ToolCallLimit):
 
     async def on_tool_end(self, context, agent, tool, result):
         self.activity("Tool returned; reviewing its result…")
-        if tool.name in {"search_csv", "query_csv", "inspect_csv"}:
-            data = {"tool": tool.name}
-            if tool.name == "query_csv":
-                if isinstance(context, ToolContext):
-                    started = self.csv_query_started.pop(context.tool_call_id, None)
-                    if started is not None:
-                        data["seconds"] = perf_counter() - started
-                try:
-                    payload = tool_payload(result)
-                except (ValueError, TypeError):
-                    payload = {}
-                if "citation" in payload:
-                    data.update(
-                        version=payload["citation"]["version"],
-                        row_count=len(payload["rows"]),
-                        truncated=payload["truncated"],
-                    )
-            self.logger.info(
-                "CSV tool returned.",
-                extra={"event": "tool_result", "data": data},
-            )
+        if tool.name in self.results_logged:
             return
         try:
             data = tool_payload(result)

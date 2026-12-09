@@ -1,10 +1,12 @@
 """Load plugins from `agent_with_tools/plugins/<name>/plugin.toml` manifests.
 
 A manifest names the plugin, `kind = "tool"`, an `entry` of the form
-`module:attribute`, and optional per-tool flags (`[tools.<name>] writes = true`
-for tools that need approval, `logs_calls = true` for tools that log their own
-calls). The entry is an async context manager called with the `app` object; it
-yields `None` to disable itself or a `Loaded` record.
+`module:attribute`, and optional per-tool flags under `[tools.<name>]`:
+`writes = true` for tools that need approval, `logs_calls = true` and
+`logs_results = true` for tools that log their own calls or results, and
+`activity = "..."` for the progress line shown while the tool runs. The entry is
+an async context manager called with the `app` object; it yields `None` to
+disable itself or a `Loaded` record.
 
 An optional `state_dir = "module:function"` hook runs before any plugin enters.
 It is called with `(settings, principal)` and returns a directory, or `None` to
@@ -33,6 +35,7 @@ class Loaded:
     # Names of tools the manifest marks `writes = true`; set by the loader only.
     writes: set[str] = field(default_factory=set)
     logs_calls: set[str] = field(default_factory=set, init=False)
+    logs_results: set[str] = field(default_factory=set, init=False)
 
 
 def _manifests():
@@ -43,6 +46,16 @@ def _manifests():
 def _resolve(spec: str):
     module, _, attribute = spec.partition(":")
     return getattr(importlib.import_module(module), attribute)
+
+
+def activity_labels() -> dict[str, str]:
+    """Progress lines from every manifest, keyed by tool name."""
+    return {
+        tool: flags["activity"]
+        for _, manifest in _manifests()
+        for tool, flags in manifest.get("tools", {}).items()
+        if "activity" in flags
+    }
 
 
 def plugin_state_dir(settings, principal) -> Path:
@@ -78,5 +91,9 @@ async def load_plugins(app, stack: AsyncExitStack) -> dict[str, Loaded]:
                 raise TypeError(f"{path}: only function tools can be marked writes")
             tool.needs_approval = True
         loaded.writes, loaded.logs_calls = writes, logs_calls
+        # Not checked against the yielded tools: CSV may yield none yet keep its flags.
+        loaded.logs_results = {
+            tool for tool, flag in flags.items() if flag.get("logs_results")
+        }
         plugins[name] = loaded
     return plugins

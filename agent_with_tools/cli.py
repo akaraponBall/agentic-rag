@@ -20,8 +20,10 @@ from .harness.context import AgentContext
 from .harness.diagnostics import Diagnostics
 from .harness.jobs import Jobs
 from .harness.logging_config import close_logging, configure_logging
+from .harness.mcp_connections import activity_labels as mcp_activity
 from .harness.mcp_connections import connect_mcp_servers
 from .harness.observability import Observability
+from .harness.plugins import activity_labels as plugin_activity
 from .harness.plugins import load_plugins, plugin_state_dir
 from .harness.prompts import INSTRUCTIONS
 from .harness.turn import build_agent, list_tool_schemas, run_question
@@ -141,6 +143,10 @@ async def run(args):
             self_logged = {
                 name for plugin in plugins.values() for name in plugin.logs_calls
             }
+            results_logged = {
+                name for plugin in plugins.values() for name in plugin.logs_results
+            }
+            labels = plugin_activity() | mcp_activity(args.mcp_config)
             # Sub-agents get only tools the manifests do not mark as writes.
             read_only = [
                 tool
@@ -212,7 +218,13 @@ async def run(args):
                     )
                     continue
                 diagnostics = Diagnostics(
-                    logger, settings, tool_schemas, terminal.activity, self_logged
+                    logger,
+                    settings,
+                    tool_schemas,
+                    terminal.activity,
+                    self_logged,
+                    labels=labels,
+                    results_logged=results_logged,
                 )
                 await run_question(
                     question,

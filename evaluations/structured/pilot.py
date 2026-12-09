@@ -18,6 +18,7 @@ from agent_with_tools.harness.config import Settings, local_principal
 from agent_with_tools.harness.diagnostics import Diagnostics, tool_payload
 from agent_with_tools.harness.model import ModelCaller
 from agent_with_tools.harness.observability import Observability
+from agent_with_tools.harness.plugins import activity_labels
 from agent_with_tools.harness.prompts import INSTRUCTIONS
 from agent_with_tools.plugins.csv.catalog import (
     REVISION,
@@ -71,7 +72,7 @@ CASES = [
 async def run(root, baseline_only):
     settings = Settings.load()
     logger = logging.getLogger("csv_pilot")
-    catalog = Catalog(root, local_principal(), root.parent / "catalog.sqlite3")
+    catalog = Catalog(root, local_principal(), root.parent / "catalog.sqlite3", logger)
     started = perf_counter()
     catalog.prepare(scan(root), logger)
     print(
@@ -154,7 +155,13 @@ async def run(root, baseline_only):
                                     question,
                                     session_id="pilot",
                                     context=SimpleNamespace(csv=catalog),
-                                    hooks=Diagnostics(logger, settings, schemas),
+                                    hooks=Diagnostics(
+                                        logger,
+                                        settings,
+                                        schemas,
+                                        labels=activity_labels(),
+                                        results_logged={t.name for t in TOOLS},
+                                    ),
                                     max_turns=settings.max_turns,
                                 )
                             evidence = []

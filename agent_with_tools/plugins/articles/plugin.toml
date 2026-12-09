@@ -5,7 +5,9 @@ entry = "agent_with_tools.plugins.articles:plugin"
 [tools.search_articles]
 writes = false
 logs_calls = true
+activity = "Searching internal articles…"
 
 [tools.read_article_chunk]
 writes = false
 logs_calls = true
+activity = "Reading an article passage and surrounding context…"

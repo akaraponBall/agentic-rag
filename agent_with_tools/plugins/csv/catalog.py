@@ -44,10 +44,11 @@ def catalog_path(state: Path, principal: str) -> Path:
 
 
 class Catalog:
-    def __init__(self, root: Path, principal: str, path: Path):
+    def __init__(self, root: Path, principal: str, path: Path, logger=None):
         self.root = root.resolve()
         self.principal = principal
         self.path = path.resolve()
+        self.logger = logger  # the CSV tools log their results here when set
         self.scanned: list[str] = []
         self.aliases = os.getenv("RAG_CSV_ALIASES", "false").lower() == "true"
 
