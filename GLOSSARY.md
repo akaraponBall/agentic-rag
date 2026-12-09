@@ -7,7 +7,7 @@ conversations with a model, and plugins bring the data and the tools.
 
 **Harness**:
 The core that runs conversations with the model. It holds turns, approvals,
-jobs and limits, and names no data source.
+jobs and limits. It reaches data only through plugins and MCP servers.
 _Avoid_: framework, engine, agent_with_tools
 
 **Channel**:

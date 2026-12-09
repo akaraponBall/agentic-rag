@@ -44,6 +44,52 @@ Branch `poc/agent-harness`, built on top of `agent_with_tools`:
   shortens only what the model sees; the conversation is still stored in
   full.
 
+## Restructure (2026-12-09)
+
+The code was reorganized so a reader can find each piece from the folder name.
+Each capability now lives in one place. Terms are fixed in
+[GLOSSARY.md](../../GLOSSARY.md), and [ADR 0001](../../docs/adr/0001-first-party-plugins-in-process.md)
+records why plugins load in process.
+
+```
+agent_with_tools/
+  cli.py, terminal.py   the terminal channel: input, local commands, y/n prompt
+  harness/              the core: turn loop, approvals, diagnostics, jobs,
+                        plugin loader, config, model, logging, tracing, MCP
+  plugins/articles/     article ingestion, search tools and their prompts
+  plugins/csv/          CSV catalog, query tools and their prompts
+  plugins/notes/        save_note
+```
+
+- `agent_with_tools/articles/` became `plugins/articles/`, and
+  `agent_with_tools/structured/` became `plugins/csv/`. The on-disk state path
+  `state/structured/<principal>` did not change.
+- Each plugin's instructions and tool descriptions moved into its own
+  `prompts.py`. A dump of all 22 prompt constants was byte-identical before
+  and after the move.
+- `cli.py` went from 653 to about 300 lines. The turn loop and approvals moved
+  to `harness/turn.py`, and `Diagnostics` moved to `harness/diagnostics.py`.
+  The harness imports nothing from the terminal or from any plugin. The
+  channel passes in its activity view and a `confirm` callback.
+- Progress lines come from a per-tool `activity` in the manifest. MCP servers
+  supply theirs through an `activity` map in their JSON config. A per-tool
+  `logs_results = true` flag lets the CSV tools log their own results, so
+  `Diagnostics` names no plugin tool.
+
+Proof that a new plugin needs only its own folder: a throwaway `echo` plugin
+(`plugin.toml` + `__init__.py`) was added to `plugins/` and the real CLI ran
+against the fake model. `git status` showed only the two new files. The model
+was offered `echo` and received the plugin's instructions. The tool's result
+reached the model, and the manifest's activity line was printed. The folder
+was then deleted.
+
+Every commit in the restructure was checked the same way. On Windows the full
+suite ran 80 tests, and the same 7 failed as before the restructure, with the
+same errors. ty reported the same 30 diagnostics. One of those 7 tests,
+`test_direct_tools_agent_history_diagnostics_and_restart`, is flaky: it fails
+with either a `None` concatenation or `WinError 10038`, both on the commit
+before the restructure and after it.
+
 ## Automated tests
 
 `tests/test_harness.py` has 12 tests. Each one starts the real CLI as a
@@ -174,9 +220,13 @@ re-decided, before this becomes product code.
     state under the principal's folder when CSV files exist, through its
     `state_dir` hook, so existing paths do not move. All state moving with
     one plugin is still odd and should be re-decided for product code.
-  - `Diagnostics` still names plugin tools as strings: its activity labels,
-    the CSV `tool_result` branch and the `query_csv` timing. No import ties
-    it to a plugin, but adding a plugin still means editing it.
+  - `Diagnostics` no longer names plugin tools (fixed 2026-12-09). Other
+    parts of the harness still name a data source:
+    - `Settings` holds the articles folder and the CSV options.
+    - Logging shows the `csv_startup` event on the console.
+    - Observability turns off cloud tracing when CSV data is present.
+    - The base `INSTRUCTIONS` mention the article and Exa tools. Their text
+      must stay byte-identical, so it was not moved.
   - Every plugin found is loaded; there is no switch to turn one off.
   - MCP servers are not plugins.
   - There are no plugin evals.
