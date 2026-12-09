@@ -43,12 +43,15 @@ the optional CSV catalog. Startup ingestion receives the article store directly.
 
 | Entry point | Responsibility |
 | --- | --- |
-| [`cli.py`](../agent_with_tools/cli.py), [`terminal.py`](../agent_with_tools/terminal.py) | Startup, SDK loop, limits, rollback, terminal interaction, and shutdown. |
-| [`articles/`](../agent_with_tools/plugins/articles/) | Article ingestion, stable document IDs, index metadata, English–Thai BM25, and SDK retrieval tools. |
-| [`structured/`](../agent_with_tools/plugins/csv/) | CSV parsing, versioned SQLite catalog, lexical discovery, enrichment, SQL compilation, and SDK query tools. |
-| [`model.py`](../agent_with_tools/harness/model.py), [`config.py`](../agent_with_tools/harness/config.py), [`context.py`](../agent_with_tools/harness/context.py) | Model API compatibility, validated settings, and shared tool context. |
-| [`prompts.py`](../agent_with_tools/harness/prompts.py) | Agent and CSV enrichment prompts, tool descriptions, and tool argument guidance. |
-| [`mcp_connections.py`](../agent_with_tools/harness/mcp_connections.py), [`logging_config.py`](../agent_with_tools/harness/logging_config.py), [`observability.py`](../agent_with_tools/harness/observability.py) | External tools, local diagnostics, and trace export. |
+| [`cli.py`](../agent_with_tools/cli.py), [`terminal.py`](../agent_with_tools/terminal.py) | The terminal channel: startup, input, local commands, the approval prompt, and shutdown. |
+| [`harness/turn.py`](../agent_with_tools/harness/turn.py), [`harness/diagnostics.py`](../agent_with_tools/harness/diagnostics.py) | Agent construction, the turn loop, approvals, rollback, limits, and per-turn diagnostics. |
+| [`harness/plugins.py`](../agent_with_tools/harness/plugins.py), [`harness/jobs.py`](../agent_with_tools/harness/jobs.py), [`harness/limits.py`](../agent_with_tools/harness/limits.py) | Plugin manifests and loading, background jobs, and tool-call limits. |
+| [`harness/model.py`](../agent_with_tools/harness/model.py), [`harness/config.py`](../agent_with_tools/harness/config.py), [`harness/context.py`](../agent_with_tools/harness/context.py) | Model API compatibility, validated settings, and shared tool context. |
+| [`harness/prompts.py`](../agent_with_tools/harness/prompts.py) | Base agent instructions, the rejection message, and job prompts. |
+| [`harness/mcp_connections.py`](../agent_with_tools/harness/mcp_connections.py), [`harness/logging_config.py`](../agent_with_tools/harness/logging_config.py), [`harness/observability.py`](../agent_with_tools/harness/observability.py) | External tools, local diagnostics, and trace export. |
+| [`plugins/articles/`](../agent_with_tools/plugins/articles/) | Article ingestion, stable document IDs, index metadata, English–Thai BM25, SDK retrieval tools, and their prompts. |
+| [`plugins/csv/`](../agent_with_tools/plugins/csv/) | CSV parsing, versioned SQLite catalog, lexical discovery, enrichment, SQL compilation, SDK query tools, and their prompts. |
+| [`plugins/notes/`](../agent_with_tools/plugins/notes/) | The `save_note` write tool. |
 
 ## Tool surface
 

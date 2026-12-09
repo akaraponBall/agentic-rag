@@ -75,8 +75,10 @@ The supplied URL uses the hosted endpoint without an API key. See the
 For another trusted MCP server, pass its JSON file to `--mcp-config`. Each
 entry in `servers` includes `name`, `transport`, and `allowed_tools`. For
 `stdio`, provide `command` and optional `args`. The executable inherits the
-CLI environment. For `streamable_http`, provide `url`. Tool names must be
-unique across configured and local tools.
+CLI environment. For `streamable_http`, provide `url`. An optional `activity`
+object maps each tool name to the progress line shown while it runs. Tools
+without one show "Running an external tool…". Tool names must be unique across
+configured and local tools.
 
 ### Enable Langfuse tracing
 

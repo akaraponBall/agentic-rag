@@ -10,13 +10,14 @@ CLI turns when configured. Start with the [README](README.md) to run the app.
 
 | Path | What to look for |
 | --- | --- |
-| [`agent_with_tools/`](agent_with_tools/) | Shared application code and [model instructions](agent_with_tools/harness/prompts.py). Start at [`cli.py`](agent_with_tools/cli.py) for the agent loop, [`articles/`](agent_with_tools/plugins/articles/) for article ingestion and retrieval, or [`structured/`](agent_with_tools/plugins/csv/) for CSV handling. |
+| [`agent_with_tools/`](agent_with_tools/) | Application code in three layers. [`cli.py`](agent_with_tools/cli.py) and [`terminal.py`](agent_with_tools/terminal.py) are the terminal channel. [`harness/`](agent_with_tools/harness/) is the core: the [turn loop and approvals](agent_with_tools/harness/turn.py), diagnostics, jobs, the [plugin loader](agent_with_tools/harness/plugins.py), settings and the [base instructions](agent_with_tools/harness/prompts.py). [`plugins/`](agent_with_tools/plugins/) holds one folder per plugin ([`articles/`](agent_with_tools/plugins/articles/), [`csv/`](agent_with_tools/plugins/csv/), [`notes/`](agent_with_tools/plugins/notes/)), each with its manifest, code and prompts. |
+| [`GLOSSARY.md`](GLOSSARY.md) | One name for each harness concept. Use these terms in code, docs and discussion. |
 | [`articles/`](articles/) | Source documents indexed for article search. |
 | [`structured_data/`](structured_data/) | CSV inputs imported at startup by default. |
 | [`tests/`](tests/) | Automated tests for application behavior and integrations. |
 | [`evaluations/`](evaluations/) | Benchmark runners, fixtures, and recorded results for lexical retrieval and CSV discovery. |
 | [`notebooks/`](notebooks/) | Earlier RAG experiments. |
-| [`docs/`](docs/) | Project documentation. Use the links below to find the relevant detail. |
+| [`docs/`](docs/) | Project documentation. Use the links below to find the relevant detail. Decisions that are hard to reverse go in [`docs/adr/`](docs/adr/). |
 | [`design_notes/`](design_notes/) | In-depth design notes for teammates. Use a subdirectory per module or component to keep implementation walkthroughs, design rationale, diagrams, and production proposals together. |
 | `.rag/` | Default local state for indexes, databases, logs, and caches. |
 
