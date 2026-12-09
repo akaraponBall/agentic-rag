@@ -117,6 +117,7 @@ ipython_config.py
 .pdm-python
 .pdm-build/
 
+work/
 # pixi
 #   Similar to Pipfile.lock, it is generally recommended to include pixi.lock in version control.
 #pixi.lock
@@ -210,3 +211,6 @@ vectorstore/*
 
 # Qdrant snapshots, SQLite conversations, model resources and diagnostic logs
 .rag/
+
+# diagram
+.archify/
