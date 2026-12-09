@@ -1,9 +1,18 @@
 """Responses-first model selection for OpenAI-compatible servers."""
 
 import re
+from typing import Any, TypedDict
 
-from agents import Model, OpenAIChatCompletionsModel, OpenAIResponsesModel
-from openai import APIStatusError
+from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    AgentState,
+    ModelCallLimitMiddleware,
+)
+from langchain_openai import ChatOpenAI
+from openai import APIStatusError, AsyncOpenAI
+
+from .context import AgentContext
 
 
 def responses_unsupported(error: APIStatusError) -> bool:
@@ -38,51 +47,106 @@ def responses_unsupported(error: APIStatusError) -> bool:
     )
 
 
-class ModelCaller(Model):
-    """Remember a compatibility fallback for this CLI process, without replaying turns.
+class OutputTokenLimitError(RuntimeError):
+    """The provider stopped before returning a complete model response."""
 
-    Both adapters receive the complete SQLite-backed history. No server-side
-    response chaining is used, so the same input can be sent to either API.
-    """
 
-    def __init__(self, model, openai_client, logger):
-        self.responses = OpenAIResponsesModel(model=model, openai_client=openai_client)
-        self.chat = OpenAIChatCompletionsModel(model=model, openai_client=openai_client)
+class ChatClientOptions(TypedDict):
+    model: str
+    api_key: str
+    base_url: str
+    async_client: object
+    root_async_client: AsyncOpenAI
+    disable_streaming: bool
+
+
+class ModelCaller(AgentMiddleware[AgentState, AgentContext]):
+    """Retry an unsupported Responses call with Chat Completions for this process."""
+
+    def __init__(
+        self, model, openai_client: AsyncOpenAI, logger, *, output_tokens, effort=None
+    ):
+        options: ChatClientOptions = {
+            "model": model,
+            "api_key": openai_client.api_key,
+            "base_url": str(openai_client.base_url),
+            "async_client": openai_client.chat.completions,
+            "root_async_client": openai_client,
+            "disable_streaming": True,
+        }
+        self.responses = ChatOpenAI(
+            **options,
+            use_responses_api=True,
+            use_previous_response_id=False,
+            max_tokens=output_tokens,
+            reasoning={"effort": effort} if effort is not None else None,
+        )
+        self.chat = ChatOpenAI(
+            **options,
+            use_responses_api=False,
+            extra_body={"max_tokens": output_tokens},
+            reasoning_effort=effort,
+        )
         self.active = self.responses
         self.logger = logger
 
-    def _fallback(self, error):
-        if self.active is not self.responses or not responses_unsupported(error):
-            return False
-        self.active = self.chat
-        self.logger.warning(
-            "[model API] Responses is unsupported; switching to Chat Completions for this process.",
-            extra={
-                "event": "model_api_fallback",
-                "console": True,
-                "data": {"api": "chat_completions", "status_code": error.status_code},
-            },
+    async def awrap_model_call(self, request, handler):
+        try:
+            response = await handler(self._request(request))
+        except APIStatusError as error:
+            if self.active is not self.responses or not responses_unsupported(error):
+                raise
+            self.active = self.chat
+            self.logger.warning(
+                "[model API] Responses is unsupported; switching to Chat Completions for this process.",
+                extra={
+                    "event": "model_api_fallback",
+                    "console": True,
+                    "data": {
+                        "api": "chat_completions",
+                        "status_code": error.status_code,
+                    },
+                },
+            )
+            response = await handler(self._request(request))
+        for message in response.result:
+            metadata = message.response_metadata
+            incomplete = metadata.get("incomplete_details") or {}
+            if (
+                metadata.get("finish_reason") == "length"
+                or metadata.get("normalized_finish_reason") == "length"
+                or incomplete.get("reason") == "max_output_tokens"
+            ):
+                raise OutputTokenLimitError("Model output reached max_output_tokens.")
+            # LangGraph owns state identities. The provider ID remains in metadata.
+            message.id = None
+        return response
+
+    def _request(self, request):
+        return request.override(
+            model=self.active,
+            model_settings={"parallel_tool_calls": False} if request.tools else {},
         )
-        return True
 
-    async def get_response(self, *args, **kwargs):
-        try:
-            return await self.active.get_response(*args, **kwargs)
-        except APIStatusError as error:
-            if not self._fallback(error):
-                raise
-        return await self.active.get_response(*args, **kwargs)
 
-    async def stream_response(self, *args, **kwargs):
-        emitted = False
-        try:
-            async for event in self.active.stream_response(*args, **kwargs):
-                emitted = True
-                yield event
-            return
-        except APIStatusError as error:
-            # Never replay a request after any output has reached the caller.
-            if emitted or not self._fallback(error):
-                raise
-        async for event in self.active.stream_response(*args, **kwargs):
-            yield event
+def build_agent(settings, client, logger, *, instructions, tools, middleware):
+    model = ModelCaller(
+        settings.model,
+        client,
+        logger,
+        output_tokens=settings.output_tokens,
+        effort=settings.reasoning_effort,
+    )
+    hooks: list[AgentMiddleware[Any, AgentContext]] = [
+        ModelCallLimitMiddleware(run_limit=settings.max_turns, exit_behavior="error"),
+        *middleware,
+        model,
+    ]
+    return create_agent(
+        model.responses,
+        tools,
+        name="local assistant",
+        system_prompt=instructions,
+        context_schema=AgentContext,
+        middleware=hooks,
+    )

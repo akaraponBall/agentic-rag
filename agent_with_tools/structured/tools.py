@@ -1,42 +1,40 @@
 import asyncio
 import json
 
-from agents import RunContextWrapper, function_tool
-from agents.tool import default_tool_error_function
+from langchain.tools import ToolRuntime, tool
 
+from ..context import AgentContext
 from ..prompts import (
     INSPECT_CSV_DESCRIPTION,
     QUERY_CSV_DESCRIPTION,
     SEARCH_CSV_DESCRIPTION,
 )
-from .query import Query, QueryError, execute
+from .query import Query, execute
 
 
-@function_tool(description_override=SEARCH_CSV_DESCRIPTION)
-async def search_csv(ctx: RunContextWrapper, keywords: str, filename: str | None):
-    datasets = await asyncio.to_thread(ctx.context.csv.search, keywords, filename)
+@tool(description=SEARCH_CSV_DESCRIPTION)
+async def search_csv(
+    runtime: ToolRuntime[AgentContext], keywords: str, filename: str | None
+):
+    catalog = runtime.context.csv
+    assert catalog is not None
+    datasets = await asyncio.to_thread(catalog.search, keywords, filename)
     return json.dumps({"datasets": datasets}, ensure_ascii=False)
 
 
-@function_tool(description_override=INSPECT_CSV_DESCRIPTION)
-async def inspect_csv(ctx: RunContextWrapper, version: str):
-    schema = await asyncio.to_thread(ctx.context.csv.schema, version)
+@tool(description=INSPECT_CSV_DESCRIPTION)
+async def inspect_csv(runtime: ToolRuntime[AgentContext], version: str):
+    catalog = runtime.context.csv
+    assert catalog is not None
+    schema = await asyncio.to_thread(catalog.schema, version)
     return json.dumps(schema, ensure_ascii=False)
 
 
-def query_error(ctx: RunContextWrapper, error: Exception) -> str:
-    if isinstance(error, QueryError):
-        return str(error)
-    return default_tool_error_function(ctx, error)
-
-
-@function_tool(
-    description_override=QUERY_CSV_DESCRIPTION,
-    strict_mode=False,
-    failure_error_function=query_error,
-)
-async def query_csv(ctx: RunContextWrapper, version: str, query: Query):
-    result = await asyncio.to_thread(execute, ctx.context.csv, version, query)
+@tool(description=QUERY_CSV_DESCRIPTION)
+async def query_csv(runtime: ToolRuntime[AgentContext], version: str, query: Query):
+    catalog = runtime.context.csv
+    assert catalog is not None
+    result = await asyncio.to_thread(execute, catalog, version, query)
     return json.dumps(result, ensure_ascii=False)
 
 

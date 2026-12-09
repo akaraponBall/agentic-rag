@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from agents.tool_context import ToolContext
+from langchain.tools import ToolRuntime
 
 from agent_with_tools.articles.tools import (
     read_article_chunk,
@@ -17,11 +17,13 @@ from agent_with_tools.context import AgentContext
 
 class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
     def context(self, store, tool, arguments):
-        return ToolContext(
+        return ToolRuntime(
+            state={},
+            config={},
+            stream_writer=lambda _: None,
+            store=None,
             context=AgentContext(articles=store),
-            tool_name=tool.name,
             tool_call_id="test-call",
-            tool_arguments=json.dumps(arguments),
         )
 
     async def test_read_from_prior_turn_keeps_exact_uuid_and_resolves_label(self):
@@ -42,7 +44,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
         diagnostics = Diagnostics(store.logger, None, [])
         self.assertEqual(diagnostics.chunks, set())  # The UUID is absent in this turn.
         await diagnostics.on_tool_start(context, None, read_article_chunk)
-        result = await read_article_chunk.on_invoke_tool(context, json.dumps(arguments))
+        result = await read_article_chunk.ainvoke({**arguments, "runtime": context})
         self.assertEqual(json.loads(result)["chunks"], [chunk])
         store.read_chunk.assert_called_once_with(chunk_id, 1)
         store.logger.info.assert_called_once()
@@ -59,7 +61,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
         context = self.context(store, search_articles, arguments)
         diagnostics = Diagnostics(store.logger, None, [])
         await diagnostics.on_tool_start(context, None, search_articles)
-        await search_articles.on_invoke_tool(context, json.dumps(arguments))
+        await search_articles.ainvoke({**arguments, "runtime": context})
         store.search.assert_awaited_once_with("AI", 4)
         store.logger.info.assert_called_once()
         self.assertEqual(
@@ -82,7 +84,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
                     "document_ids": document_ids,
                 }
                 context = self.context(store, search_articles, arguments)
-                await search_articles.on_invoke_tool(context, json.dumps(arguments))
+                await search_articles.ainvoke({**arguments, "runtime": context})
                 store.search.assert_awaited_once_with(
                     "AI", 2, document_ids=document_ids
                 )
@@ -104,9 +106,11 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
             context,
             None,
             SimpleNamespace(
-                usage=SimpleNamespace(
-                    input_tokens=10, output_tokens=5, total_tokens=15
-                ),
+                usage_metadata={
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                    "total_tokens": 15,
+                },
                 output=[
                     SimpleNamespace(
                         type="function_call",
@@ -117,7 +121,7 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         await diagnostics.on_tool_start(context, None, search_articles)
-        result = await search_articles.on_invoke_tool(context, json.dumps(arguments))
+        result = await search_articles.ainvoke({**arguments, "runtime": context})
         await diagnostics.on_tool_end(context, None, search_articles, result)
         events = [call.kwargs["extra"]["event"] for call in logger.info.call_args_list]
         self.assertEqual(events, ["token_usage", "tool_selected", "context_chunks"])
@@ -154,7 +158,13 @@ class ToolLoggingTests(unittest.IsolatedAsyncioTestCase):
                 )
                 arguments = {"chunk_id": supplied, "neighbors": 1}
                 context = self.context(store, read_article_chunk, arguments)
-                await read_article_chunk.on_invoke_tool(context, json.dumps(arguments))
+                if error:
+                    with self.assertRaisesRegex(ValueError, "invalid UUID"):
+                        await read_article_chunk.ainvoke(
+                            {**arguments, "runtime": context}
+                        )
+                else:
+                    await read_article_chunk.ainvoke({**arguments, "runtime": context})
                 store.logger.info.assert_called_once()
                 call = store.logger.info.call_args
                 self.assertIn(supplied, call.args[0])

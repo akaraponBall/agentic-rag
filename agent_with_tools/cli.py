@@ -5,32 +5,29 @@ import json
 import math
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from agents import (
-    Agent,
-    ModelSettings,
-    RunHooks,
-    SQLiteSession,
-)
-from agents.exceptions import ModelBehaviorError
-from agents.tool_context import ToolContext
+from langchain.agents.middleware import AgentMiddleware
+from langchain.messages import HumanMessage, ToolMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from openai import APITimeoutError, AsyncOpenAI
-from openai.types.shared import Reasoning
 
 from .articles.store import KnowledgeStore
-from .articles.tools import ingest_articles, read_article_chunk, search_articles
+from .articles.tools import read_article_chunk, search_articles, tool_error
 from .config import Settings
 from .context import AgentContext
+from .history import ConversationHistory
 from .logging_config import close_logging, configure_logging, log_tool_call
 from .mcp_connections import connect_mcp_servers
-from .model import ModelCaller
+from .model import OutputTokenLimitError, build_agent
 from .observability import Observability
 from .prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
 from .structured.catalog import Catalog, catalog_path, scan
 from .structured.enrichment import csv_worker
+from .structured.query import QueryError
 from .structured.tools import TOOLS as CSV_TOOLS
 from .terminal import HELP, Terminal
 
@@ -45,7 +42,7 @@ def log_turn_error(logger, error, settings, log_path, *, turn_timed_out=False):
         )
     elif isinstance(error, APITimeoutError):
         reason = "Model API request timed out before completing."
-    elif isinstance(error, ModelBehaviorError) and "max_output_tokens" in detail:
+    elif isinstance(error, OutputTokenLimitError):
         reason = (
             "Model response was incomplete because it reached its output-token "
             f"limit (OUTPUT_TOKENS_PER_TURN={settings.output_tokens}, per response)."
@@ -88,7 +85,7 @@ def tool_payload(value: Any) -> dict[str, Any]:
     return value
 
 
-class Diagnostics(RunHooks[AgentContext]):
+class Diagnostics:
     """Enforce limits and summarize results; local tools own their invocation logs."""
 
     def __init__(self, logger, settings, tool_schemas, activity=None):
@@ -123,16 +120,22 @@ class Diagnostics(RunHooks[AgentContext]):
             )
 
     async def on_llm_end(self, context, agent, response):
-        usage = response.usage
-        data = {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "total_tokens": usage.total_tokens,
+        data = response.usage_metadata or {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
         }
         self.logger.info(
-            f"[usage] {usage.input_tokens} input tokens, "
-            f"{usage.output_tokens} output tokens, {usage.total_tokens} total tokens.",
-            extra={"event": "token_usage", "data": data, "console": True},
+            f"[usage] {data['input_tokens']} input tokens, "
+            f"{data['output_tokens']} output tokens, {data['total_tokens']} total tokens.",
+            extra={
+                "event": "token_usage",
+                "data": {
+                    key: data[key]
+                    for key in ("input_tokens", "output_tokens", "total_tokens")
+                },
+                "console": True,
+            },
         )
 
     async def on_tool_start(self, context, agent, tool):
@@ -143,7 +146,7 @@ class Diagnostics(RunHooks[AgentContext]):
                 f"(MAX_TOOL_CALLS_PER_TURN={self.max_tool_calls})"
             )
         name = getattr(tool, "name", "")
-        if name == "query_csv" and isinstance(context, ToolContext):
+        if name == "query_csv" and getattr(context, "tool_call_id", None) is not None:
             self.csv_query_started[context.tool_call_id] = perf_counter()
         self.activity(
             {
@@ -175,7 +178,7 @@ class Diagnostics(RunHooks[AgentContext]):
         if tool.name in {"search_csv", "query_csv", "inspect_csv"}:
             data = {"tool": tool.name}
             if tool.name == "query_csv":
-                if isinstance(context, ToolContext):
+                if getattr(context, "tool_call_id", None) is not None:
                     started = self.csv_query_started.pop(context.tool_call_id, None)
                     if started is not None:
                         data["seconds"] = perf_counter() - started
@@ -261,6 +264,76 @@ class Diagnostics(RunHooks[AgentContext]):
         )
 
 
+class DiagnosticsMiddleware(AgentMiddleware):
+    async def awrap_model_call(self, request, handler):
+        diagnostics = request.runtime.context.diagnostics
+        assert diagnostics is not None
+        diagnostics.tool_schemas = [
+            convert_to_openai_tool(tool) for tool in request.tools
+        ]
+        await diagnostics.on_llm_start(
+            None,
+            None,
+            request.system_message.text if request.system_message else "",
+            [
+                message.model_dump(mode="json", exclude={"artifact"})
+                for message in request.messages
+            ],
+        )
+        response = await handler(request)
+        for message in response.result:
+            if hasattr(message, "usage_metadata"):
+                await diagnostics.on_llm_end(None, None, message)
+        return response
+
+    async def awrap_tool_call(self, request, handler):
+        diagnostics = request.runtime.context.diagnostics
+        assert diagnostics is not None
+        tool = request.tool
+        if tool is None:
+            return await handler(request)
+        runtime = request.runtime
+        await diagnostics.on_tool_start(
+            ToolInvocation(runtime.tool_call_id, request.tool_call["args"]), None, tool
+        )
+        try:
+            result = await handler(request)
+        except Exception as error:
+            if tool is search_articles or tool is read_article_chunk:
+                content = tool_error(runtime, error)
+            elif tool in CSV_TOOLS:
+                content = (
+                    str(error)
+                    if isinstance(error, QueryError)
+                    else (
+                        f"An error occurred while running the tool. Please try again. Error: {error}"
+                    )
+                )
+            else:
+                raise
+            result = ToolMessage(
+                content=content,
+                tool_call_id=runtime.tool_call_id,
+                name=tool.name,
+                status="error",
+            )
+        if isinstance(result, ToolMessage):
+            if result.status != "error" and isinstance(result.artifact, dict):
+                structured = result.artifact.get("structured_content")
+                if structured:
+                    result = result.model_copy(
+                        update={"content": json.dumps(structured, ensure_ascii=False)}
+                    )
+            await diagnostics.on_tool_end(runtime, None, tool, result.content)
+        return result
+
+
+@dataclass
+class ToolInvocation:
+    tool_call_id: str | None
+    tool_arguments: dict
+
+
 async def terminal_input():
     """Cancellable Linux terminal/pipe input: no blocked input thread on Ctrl+C."""
     print("\nQuestion> ", end="", flush=True)
@@ -326,18 +399,8 @@ async def run(args):
         observability = Observability(logger, settings)
         store = KnowledgeStore(settings, logger)
         try:
-            # Invoke the decorated administration tool ourselves, before the agent
-            # exists. The model only receives search/read tools during conversation.
             with terminal.busy("Preparing article index…"):
-                manifest = await ingest_articles.on_invoke_tool(
-                    ToolContext(
-                        context=store,
-                        tool_name="ingest_articles",
-                        tool_call_id="startup-ingestion",
-                        tool_arguments="{}",
-                    ),
-                    "{}",
-                )
+                manifest = await store.ingest()
             csv_tools = []
             instructions = INSTRUCTIONS
             if csv_catalog:
@@ -348,178 +411,151 @@ async def run(args):
                     instructions += CSV_INSTRUCTIONS
             if args.ingest_only:
                 return
-            context = AgentContext(articles=store, csv=csv_catalog)
-            async with connect_mcp_servers(args.mcp_config, logger) as mcp_servers:
-                tools = [search_articles, read_article_chunk, *csv_tools]
-                tool_schemas = [
-                    {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": tool.params_json_schema,
-                    }
-                    for tool in tools
-                ]
-                for server in mcp_servers:
-                    tool_schemas.extend(
-                        tool.model_dump(mode="json", by_alias=True)
-                        for tool in await server.list_tools()
-                    )
+            async with connect_mcp_servers(args.mcp_config, logger) as mcp_tools:
+                tools = [search_articles, read_article_chunk, *csv_tools, *mcp_tools]
+                if len({tool.name for tool in tools}) != len(tools):
+                    raise ValueError("Configured tool names must be unique.")
                 session_fingerprint = manifest.get(
                     "qdrant_fingerprint", manifest["fingerprint"]
                 )
                 session_key = f"{args.session_id}:{session_fingerprint[:16]}"
-                session = SQLiteSession(
-                    session_key, db_path=local_state / "conversations.sqlite3"
-                )
+                history = ConversationHistory(local_state / "conversations.sqlite3")
                 logger.info(
-                    f"[memory] SQLiteSession {session_key} | /reset clears this conversation; Ctrl+C exits.",
+                    f"[memory] SQLite {session_key} | /reset clears this conversation; Ctrl+C exits.",
                     extra={
                         "event": "session",
                         "console": True,
                         "data": {"session_id": session_key},
                     },
                 )
-                try:
-                    async with (
-                        AsyncOpenAI(
-                            base_url=settings.endpoint,
-                            api_key=settings.api_key,
-                            timeout=60,
-                            max_retries=1,
-                        ) as client,
-                        csv_worker(csv_catalog, client, settings, logger),
-                    ):
-                        agent = Agent[AgentContext](
-                            name="local assistant",
-                            instructions=instructions,
-                            model=ModelCaller(
-                                model=settings.model,
-                                openai_client=client,
-                                logger=logger,
-                            ),
-                            model_settings=ModelSettings(
-                                max_tokens=settings.output_tokens,
-                                parallel_tool_calls=False,
-                                reasoning=(
-                                    Reasoning(effort=settings.reasoning_effort)
-                                    if settings.reasoning_effort is not None
-                                    else None
-                                ),
-                            ),
-                            tools=list(tools),
-                            mcp_servers=mcp_servers,
-                        )
-                        while True:
-                            line = await terminal.ask(terminal_input)
-                            submitted_at = perf_counter()
-                            if not line or line.strip().lower() in {"/exit", "/quit"}:
-                                break
-                            question = line.strip()
-                            if not question:
-                                continue
-                            if question == "/help":
-                                terminal.output.print(HELP)
-                                continue
-                            if question == "/clear":
-                                terminal.clear()
-                                continue
-                            if question.split(maxsplit=1)[0] == "/activity":
-                                terminal.activity_command(question)
-                                continue
-                            if question.startswith("/") and question != "/reset":
-                                terminal.output.print(
-                                    "Unknown command. Use /help for available commands."
-                                )
-                                continue
-                            if csv_catalog:
-                                # Recompute access before loading any prior CSV results.
-                                scope = await asyncio.to_thread(csv_catalog.scope)
-                                scoped_key = f"{args.session_id}:{session_fingerprint[:16]}:{scope}"
-                                if session_key != scoped_key:
-                                    session.close()
-                                    session_key = scoped_key
-                                    session = SQLiteSession(
-                                        session_key,
-                                        db_path=local_state / "conversations.sqlite3",
-                                    )
-                            if question == "/reset":
-                                await session.clear_session()
-                                logger.info(
-                                    "[memory] Conversation cleared.",
-                                    extra={"event": "session_reset", "console": True},
-                                )
-                                continue
-                            history = await session.get_items()
-                            diagnostics = Diagnostics(
-                                logger, settings, tool_schemas, terminal.activity
+                async with (
+                    AsyncOpenAI(
+                        base_url=settings.endpoint,
+                        api_key=settings.api_key,
+                        timeout=60,
+                        max_retries=1,
+                    ) as client,
+                    csv_worker(csv_catalog, client, settings, logger),
+                ):
+                    agent = build_agent(
+                        settings,
+                        client,
+                        logger,
+                        instructions=instructions,
+                        tools=tools,
+                        middleware=[DiagnosticsMiddleware()],
+                    )
+                    while True:
+                        line = await terminal.ask(terminal_input)
+                        submitted_at = perf_counter()
+                        if not line or line.strip().lower() in {"/exit", "/quit"}:
+                            break
+                        question = line.strip()
+                        if not question:
+                            continue
+                        if question == "/help":
+                            terminal.output.print(HELP)
+                            continue
+                        if question == "/clear":
+                            terminal.clear()
+                            continue
+                        if question.split(maxsplit=1)[0] == "/activity":
+                            terminal.activity_command(question)
+                            continue
+                        if question.startswith("/") and question != "/reset":
+                            terminal.output.print(
+                                "Unknown command. Use /help for available commands."
                             )
+                            continue
+                        if csv_catalog:
+                            # Recompute access before loading any prior CSV results.
+                            scope = await asyncio.to_thread(csv_catalog.scope)
+                            session_key = (
+                                f"{args.session_id}:{session_fingerprint[:16]}:{scope}"
+                            )
+                        if question == "/reset":
+                            history.clear(session_key)
                             logger.info(
-                                question,
+                                "[memory] Conversation cleared.",
+                                extra={"event": "session_reset", "console": True},
+                            )
+                            continue
+                        prior_messages = history.load(session_key)
+                        diagnostics = Diagnostics(
+                            logger, settings, [], terminal.activity
+                        )
+                        logger.info(
+                            question,
+                            extra={
+                                "event": "user_question",
+                                "data": {
+                                    "session_id": session_key,
+                                },
+                            },
+                        )
+                        turn_timeout = asyncio.timeout(settings.timeout)
+                        status = "failed"
+                        duration = None
+                        try:
+                            with terminal.turn_activity():
+                                async with turn_timeout:
+                                    result = await observability.run_turn(
+                                        agent,
+                                        question,
+                                        messages=[
+                                            *prior_messages,
+                                            HumanMessage(content=question),
+                                        ],
+                                        context=AgentContext(
+                                            store, csv_catalog, diagnostics
+                                        ),
+                                        session_id=session_key,
+                                        recursion_limit=max(
+                                            100, 5 * settings.max_turns + 10
+                                        ),
+                                    )
+                            history.append(
+                                session_key, result["messages"][len(prior_messages) :]
+                            )
+                            duration = perf_counter() - submitted_at
+                            status = "completed"
+                            logger.info(
+                                result["messages"][-1].text,
                                 extra={
-                                    "event": "user_question",
+                                    "event": "answer",
+                                    "console": True,
+                                },
+                            )
+                        except (Exception, asyncio.CancelledError) as error:
+                            duration = perf_counter() - submitted_at
+                            status = (
+                                "cancelled"
+                                if isinstance(error, asyncio.CancelledError)
+                                else "failed"
+                            )
+                            log_turn_error(
+                                logger,
+                                error,
+                                settings,
+                                log_path,
+                                turn_timed_out=turn_timeout.expired(),
+                            )
+                            if isinstance(error, asyncio.CancelledError):
+                                raise
+                        finally:
+                            logger.info(
+                                f"Response time: {duration:.2f} s"
+                                if status == "completed"
+                                else f"Elapsed time ({status}): {duration:.2f} s",
+                                extra={
+                                    "event": "turn_duration",
                                     "data": {
-                                        "session_id": session_key,
+                                        "duration_seconds": duration,
+                                        "status": status,
                                     },
                                 },
                             )
-                            turn_timeout = asyncio.timeout(settings.timeout)
-                            status = "failed"
-                            duration = None
-                            try:
-                                with terminal.turn_activity():
-                                    async with turn_timeout:
-                                        result = await observability.run_turn(
-                                            agent,
-                                            question,
-                                            context=context,
-                                            session=session,
-                                            hooks=diagnostics,
-                                            max_turns=settings.max_turns,
-                                            session_id=session_key,
-                                        )
-                                duration = perf_counter() - submitted_at
-                                status = "completed"
-                                logger.info(
-                                    str(result.final_output),
-                                    extra={
-                                        "event": "answer",
-                                        "console": True,
-                                    },
-                                )
-                            except (Exception, asyncio.CancelledError) as error:
-                                duration = perf_counter() - submitted_at
-                                status = (
-                                    "cancelled"
-                                    if isinstance(error, asyncio.CancelledError)
-                                    else "failed"
-                                )
-                                await session.clear_session()
-                                await session.add_items(history)
-                                log_turn_error(
-                                    logger,
-                                    error,
-                                    settings,
-                                    log_path,
-                                    turn_timed_out=turn_timeout.expired(),
-                                )
-                                if isinstance(error, asyncio.CancelledError):
-                                    raise
-                            finally:
-                                logger.info(
-                                    f"Response time: {duration:.2f} s"
-                                    if status == "completed"
-                                    else f"Elapsed time ({status}): {duration:.2f} s",
-                                    extra={
-                                        "event": "turn_duration",
-                                        "data": {
-                                            "duration_seconds": duration,
-                                            "status": status,
-                                        },
-                                    },
-                                )
-                                diagnostics.summary()
-                finally:
-                    session.close()
+                            diagnostics.summary()
         finally:
             await store.close()
     except asyncio.CancelledError:
@@ -547,7 +583,7 @@ def main():
     parser.add_argument(
         "--ingest-only",
         action="store_true",
-        help="Run the direct ingestion tool at startup and exit.",
+        help="Prepare the local article index and CSV data, then exit.",
     )
     parser.add_argument(
         "--mcp-config",

@@ -4,7 +4,8 @@ import asyncio
 import os
 from contextlib import contextmanager
 
-from agents import RunConfig, Runner, set_trace_processors, set_tracing_disabled
+from langchain.messages import AIMessage
+from langsmith import tracing_context
 
 
 def redact_value(value, secrets):
@@ -30,11 +31,7 @@ class Observability:
     def __init__(self, logger, settings, *, private=False):
         self.logger = logger
         self.client = None
-        self.instrumentor = None
         self.provider = None
-        # Remove the default OpenAI exporter even when tracing is disabled.
-        set_tracing_disabled(True)
-        set_trace_processors([])
         if private:
             logger.info(
                 "Cloud tracing disabled for CSV sessions.",
@@ -57,7 +54,6 @@ class Observability:
         # Settings.load() has already loaded .env before these imports.
         from langfuse import Langfuse
         from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
-        from openinference.instrumentation.openai_agents import OpenAIAgentsInstrumentor
         from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 
         secrets = (
@@ -93,6 +89,7 @@ class Observability:
         self.provider = TracerProvider(
             span_limits=SpanLimits(max_span_attributes=attribute_limit)
         )
+        self.public_key = public
         self.client = Langfuse(
             public_key=public,
             secret_key=secret,
@@ -100,11 +97,6 @@ class Observability:
             tracer_provider=self.provider,
             mask_otel_spans=mask_spans,
         )
-        self.instrumentor = OpenAIAgentsInstrumentor()
-        self.instrumentor.instrument(
-            tracer_provider=self.provider, exclusive_processor=True
-        )
-        set_tracing_disabled(False)
         logger.info("Langfuse tracing enabled.", extra={"event": "observability"})
 
     @property
@@ -139,28 +131,34 @@ class Observability:
                 observation.update(level="ERROR", status_message=type(error).__name__)
                 raise
 
-    async def run_turn(self, agent, question, *, session_id, **kwargs):
-        with self.turn(question, session_id, agent.name) as observation:
-            result = await Runner.run(
-                agent,
-                question,
-                run_config=RunConfig(
-                    tracing_disabled=not self.enabled,
-                    trace_include_sensitive_data=True,
-                    workflow_name="AI assistant workflow",
-                    group_id=session_id,
-                ),
-                **kwargs,
+    async def run_turn(
+        self, agent, question, *, messages, context, session_id, recursion_limit
+    ):
+        with (
+            self.turn(question, session_id, agent.name) as observation,
+            tracing_context(enabled=False),
+        ):
+            config = {"recursion_limit": recursion_limit}
+            if self.client is not None:
+                from langfuse.langchain import CallbackHandler
+
+                config["callbacks"] = [CallbackHandler(public_key=self.public_key)]
+            result = await agent.ainvoke(
+                {"messages": messages}, config=config, context=context
             )
+            final = result["messages"][-1]
+            if (
+                result.get("__interrupt__")
+                or not isinstance(final, AIMessage)
+                or final.tool_calls
+                or final.invalid_tool_calls
+            ):
+                raise RuntimeError("Agent stopped before returning a final answer.")
             if observation is not None:
-                observation.update(output=str(result.final_output))
+                observation.update(output=final.text)
             return result
 
     async def close(self):
-        set_tracing_disabled(True)
-        if self.instrumentor is not None:
-            self.instrumentor.uninstrument()
-        set_trace_processors([])
         if self.client is not None:
             try:
                 await asyncio.to_thread(self.client.shutdown)

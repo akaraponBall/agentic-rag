@@ -61,6 +61,11 @@ For a CSV smoke test, ask for the September 2026 rental total at each station.
 The [sample CSV](../structured_data/sample_bike_rentals.csv) gives Canal Market
 134, Civic Plaza 125, and Riverside Park 110.
 
+Existing conversations resume from the same SQLite file and scope. The first
+successful LangChain turn imports the old transcript into versioned tables.
+The previous branch can read its original transcript. New LangChain turns
+use the new format. `/reset` clears both formats for the active scope.
+
 ### Enable Exa web tools
 
 ```bash
@@ -74,8 +79,7 @@ The supplied URL uses the hosted endpoint without an API key. See the
 
 For another trusted MCP server, pass its JSON file to `--mcp-config`. Each
 entry in `servers` includes `name`, `transport`, and `allowed_tools`. For
-`stdio`, provide `command` and optional `args`. The executable inherits the
-CLI environment. For `streamable_http`, provide `url`. Tool names must be
+`stdio`, provide `command` and optional `args`. The executable inherits the MCP client’s standard environment allowlist. For `streamable_http`, provide `url`. Tool names must be
 unique across configured and local tools.
 
 ### Enable Langfuse tracing
@@ -94,10 +98,9 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com
 Run the CLI normally and use the `langfuse_trace` event in JSONL to find the
 turn. Inspect the `rag-turn`, model generation, and tool observations for
 payloads and session grouping. Trace payloads can include user prompts,
-article text, and CSV results. OpenInference expands messages and tool
-schemas into attributes, so long histories may exceed the span attribute
-budget. Use `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` to adjust it.
-See the [Langfuse Agents SDK integration](https://langfuse.com/integrations/frameworks/openai-agents).
+article text, and CSV results. The LangChain callback records model and tool
+observations under the app's turn.
+See the [Langfuse LangChain integration](https://langfuse.com/integrations/frameworks/langchain).
 
 ## Terminal controls
 
@@ -123,7 +126,7 @@ Change `RAG_STATE_DIR` to use a separate state directory. The default is
 | --- | --- |
 | `qdrant/` | Embedded persistent Qdrant collections. |
 | `index.json`, `workspace.json` | Published collection, corpus fingerprint, counts, indexing configuration, and workspace identity. |
-| `conversations.sqlite3` | Article-only SDK history. |
+| `conversations.sqlite3` | Article-only SQLite conversation history. |
 | `logs/` | Article-only conversation JSONL and terminal input history. |
 | `structured/uid-<uid>/catalog.sqlite3` | CSV tables, original bytes, metadata, ACL records, and optional aliases. |
 | `structured/uid-<uid>/conversations.sqlite3` and `structured/uid-<uid>/logs/` | History and logs for sessions that scan CSVs. |
@@ -227,6 +230,23 @@ Completions. Unsupported values at the server surface as request errors.
 These are previously recorded results. See the [development process](PROCESS.md#validate-changes)
 for automated checks and the commands below to reproduce individual evaluations.
 
+### LangChain CLI migration
+
+On 9 December 2026 the original SDK passed 66 fixture tests and the migrated
+CLI passed 69. OpenRouter returned the expected article fact in English and
+Thai and the three sample CSV totals. Exa search and fetch both ran over
+Streamable HTTP. Langfuse returned generation usage and tool observations for
+the successful trace and marked the synthetic failed turn as an error.
+DGX verification remains pending because the configured endpoint timed out
+from this workspace. See the [migration plan](PLAN_langchain_cli.md) for the
+remaining checks.
+
+In the paired OpenRouter CSV pilot, both implementations completed all 12
+turns. Dataset selection for the four answerable English trials was 2/4 with
+the SDK and 4/4 with LangChain. Both selected the expected dataset in 1/4
+answerable Thai trials. The query evidence and wording varied across this
+single paired run.
+
 ### English–Thai lexical evaluation
 
 ```bash
@@ -268,7 +288,7 @@ the CLI tools. The configured model endpoints timed out during validation,
 so paired live selection, answer quality, cost, and latency are pending.
 
 Omit `--keyword-baseline-only` to run the same English and Thai questions
-through the SDK before and after optional enrichment. Each starts without
+through the CLI agent before and after optional enrichment. Each starts without
 history. JSONL records include the expected version, grading rubric, answer,
 executed queries, filters, evidence, latency, and ranking. Review numerical
 accuracy, scope, citations, and whether ambiguous questions prompted

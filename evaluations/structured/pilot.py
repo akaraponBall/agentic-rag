@@ -10,14 +10,14 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 from time import perf_counter
-from types import SimpleNamespace
 
-from agents import Agent, ModelSettings
+from langchain.messages import HumanMessage, ToolMessage
 from openai import AsyncOpenAI
 
-from agent_with_tools.cli import Diagnostics, tool_payload
+from agent_with_tools.cli import Diagnostics, DiagnosticsMiddleware, tool_payload
 from agent_with_tools.config import Settings
-from agent_with_tools.model import ModelCaller
+from agent_with_tools.context import AgentContext
+from agent_with_tools.model import build_agent
 from agent_with_tools.observability import Observability
 from agent_with_tools.prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
 from agent_with_tools.structured.catalog import REVISION, Catalog, scan
@@ -86,23 +86,14 @@ async def run(root, baseline_only):
             timeout=30,
             max_retries=0,
         ) as client:
-            agent = Agent(
-                name="CSV pilot",
+            agent = build_agent(
+                settings,
+                client,
+                logger,
                 instructions=INSTRUCTIONS + CSV_INSTRUCTIONS,
-                model=ModelCaller(settings.model, client, logger),
-                tools=list(TOOLS),
-                model_settings=ModelSettings(
-                    max_tokens=settings.output_tokens, parallel_tool_calls=False
-                ),
+                tools=TOOLS,
+                middleware=[DiagnosticsMiddleware()],
             )
-            schemas = [
-                {
-                    "name": t.name,
-                    "description": t.description,
-                    "parameters": t.params_json_schema,
-                }
-                for t in TOOLS
-            ]
             for aliases in [False] if baseline_only else [False, True]:
                 catalog.aliases = aliases
                 if aliases:
@@ -149,19 +140,25 @@ async def run(root, baseline_only):
                                     agent,
                                     question,
                                     session_id="pilot",
-                                    context=SimpleNamespace(csv=catalog),
-                                    hooks=Diagnostics(logger, settings, schemas),
-                                    max_turns=settings.max_turns,
+                                    messages=[HumanMessage(content=question)],
+                                    context=AgentContext(
+                                        None, catalog, Diagnostics(logger, settings, [])
+                                    ),
+                                    recursion_limit=max(
+                                        100, settings.max_turns * 5 + 10
+                                    ),
                                 )
                             evidence = []
-                            for item in result.new_items:
-                                if item.type == "tool_call_output_item":
+                            for item in result["messages"]:
+                                if isinstance(item, ToolMessage):
                                     try:
-                                        evidence.append(tool_payload(item.output))
+                                        evidence.append(tool_payload(item.content))
                                     except (ValueError, TypeError):
                                         pass
                             queries = [e for e in evidence if "citation" in e]
-                            record.update(answer=result.final_output, queries=queries)
+                            record.update(
+                                answer=result["messages"][-1].text, queries=queries
+                            )
                             selected = (
                                 queries[-1]["citation"]["version"] if queries else None
                             )

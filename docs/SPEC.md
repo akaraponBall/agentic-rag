@@ -14,7 +14,7 @@ See the [technology stack](TECH_STACK.md) for dependencies, the
 
 ```mermaid
 flowchart LR
-    user["Terminal user"] <--> cli["CLI and Agents SDK"]
+    user["Terminal user"] <--> cli["CLI and LangChain"]
     cli <--> llm["DGX or OpenRouter chat model"]
     cli <--> history["SQLite conversation history"]
     cli --> articles["Article search and chunk reads"]
@@ -31,22 +31,22 @@ flowchart LR
 ```
 
 At startup the CLI loads settings, configures logging and tracing, opens
-embedded Qdrant, and indexes articles through the SDK tool interface under
-application control. It imports changed CSVs, then enables CSV tools if the
+embedded Qdrant, and indexes articles directly. It imports changed CSVs, then enables CSV tools if the
 catalog has accessible datasets. `--ingest-only` exits after ingestion. For
-chat, the CLI opens configured MCP connections and sets up the SDK agent
+chat, the CLI opens configured MCP connections and calls `create_agent` to build
 `local assistant` with the local tools, external tools, and conversation history.
-Conversational tools use the SDK run context to access the article store and
-the optional CSV catalog. Startup ingestion receives the article store directly.
+Conversational tools use `ToolRuntime` to access the article store and the
+optional CSV catalog.
 
 ## Source map
 
 | Entry point | Responsibility |
 | --- | --- |
-| [`cli.py`](../agent_with_tools/cli.py), [`terminal.py`](../agent_with_tools/terminal.py) | Startup, SDK loop, limits, rollback, terminal interaction, and shutdown. |
-| [`articles/`](../agent_with_tools/articles/) | Article ingestion, stable document IDs, index metadata, English–Thai BM25, and SDK retrieval tools. |
-| [`structured/`](../agent_with_tools/structured/) | CSV parsing, versioned SQLite catalog, lexical discovery, enrichment, SQL compilation, and SDK query tools. |
+| [`cli.py`](../agent_with_tools/cli.py), [`terminal.py`](../agent_with_tools/terminal.py) | Startup, agent invocation, limits, history, terminal interaction, and shutdown. |
+| [`articles/`](../agent_with_tools/articles/) | Article ingestion, stable document IDs, index metadata, English–Thai BM25, and LangChain retrieval tools. |
+| [`structured/`](../agent_with_tools/structured/) | CSV parsing, versioned SQLite catalog, lexical discovery, enrichment, SQL compilation, and LangChain query tools. |
 | [`model.py`](../agent_with_tools/model.py), [`config.py`](../agent_with_tools/config.py), [`context.py`](../agent_with_tools/context.py) | Model API compatibility, validated settings, and shared tool context. |
+| [`history.py`](../agent_with_tools/history.py) | Scoped SQLite transcripts, legacy message import, atomic append, and reset. |
 | [`prompts.py`](../agent_with_tools/prompts.py) | Agent and CSV enrichment prompts, tool descriptions, and tool argument guidance. |
 | [`mcp_connections.py`](../agent_with_tools/mcp_connections.py), [`logging_config.py`](../agent_with_tools/logging_config.py), [`observability.py`](../agent_with_tools/observability.py) | External tools, local diagnostics, and trace export. |
 
@@ -54,7 +54,7 @@ the optional CSV catalog. Startup ingestion receives the article store directly.
 
 | Tool | Caller | Purpose and bounds |
 | --- | --- | --- |
-| `ingest_articles` | Startup code | Build and verify a Qdrant snapshot or reuse an unchanged index. |
+| `KnowledgeStore.ingest()` | Startup code | Build and verify a Qdrant snapshot or reuse an unchanged index. |
 | `search_articles(query, limit=4, document_ids=None)` | Agent | Search dense and BM25 branches. Accepts a 1–4,000-character query, a result limit of 1–8, and up to 100 document IDs. |
 | `read_article_chunk(chunk_id, neighbors=1)` | Agent | Read a known chunk and up to two neighbors on each side. |
 | `search_csv(keywords, filename)` | Agent with accessible CSVs | Rank up to five authorized current dataset versions by metadata. JSON `null` leaves the filename filter unset. |
@@ -182,7 +182,7 @@ per revision. Core metadata stays available for search throughout.
 ```mermaid
 sequenceDiagram
     actor User
-    participant Agent as Agents SDK
+    participant Agent as LangChain agent
     participant Model as Configured chat model
     participant Tools as Article, CSV, or web tools
     User->>Agent: Submit a question
@@ -206,7 +206,7 @@ rate-limit, network, and unrelated request errors surface as errors.
 
 Per question, the CLI defaults to eight model invocations including the
 final answer, ten combined local and MCP tool calls, and a 180-second deadline.
-The model budget maps to SDK `max_turns`. The CLI separately accounts for tool
+LangChain middleware enforces the model budget. The CLI separately accounts for tool
 calls, context usage, and per-response output allowance. See
 [runtime settings](STATUS.md#runtime-settings).
 
@@ -238,8 +238,11 @@ conversation history and tracing. The article index is built from the local corp
 The session key combines the selected conversation ID and the first 16
 characters of the Qdrant fingerprint. CSV sessions also hash the current
 authorized dataset versions before each turn loads history. Successful turns
-persist in SQLite. Failed or cancelled turns restore the pre-turn history.
-This rollback covers messages in the conversation database. On exit, the CLI
+persist atomically in SQLite. Failed or cancelled model and tool execution
+leaves the committed transcript intact. Existing SDK conversations are read
+from the original SQLite tables and migrated to LangChain message records
+when the first new turn succeeds. `/reset` clears both formats for the active
+scope. On exit, the CLI
 closes its clients and releases embedded Qdrant's single-process lock.
 
 ## Diagnostics and tracing
@@ -258,23 +261,23 @@ trace IDs, and bounded errors. Conversation text and full tool payloads stay
 out of the JSONL files. State locations and console controls are in the
 [runbook](STATUS.md#terminal-controls).
 
-With tracing enabled, `Observability.run_turn()` wraps the SDK run in a
+With tracing enabled, `Observability.run_turn()` wraps the LangChain invocation in a
 `rag-turn` observation carrying question input and final-answer output. An
-isolated OpenTelemetry provider exports SDK spans through OpenInference
-and Langfuse. The default OpenAI exporter is disabled. The corpus-scoped
+isolated OpenTelemetry provider exports LangChain callbacks through Langfuse.
+LangSmith tracing is disabled inside the CLI invocation. The corpus-scoped
 session ID groups observations and a `langfuse_trace` event records the trace ID.
-Failed and cancelled turns mark the wrapper as an error before history rollback.
+Failed and cancelled turns mark the wrapper as an error without committing their messages.
 
 | Observation | Payload |
 | --- | --- |
 | `rag-turn` | Question and final answer. |
-| `AI assistant workflow`, `local assistant`, `turn` | SDK grouping and timing. Input/output may be undefined. |
-| `response` or `generation` | Model request and response, model identity, and reported usage. |
+| LangChain graph and nodes | Agent grouping and timing. |
+| Model generation | Model request and response, model identity, and reported usage. |
 | Tool name | Tool arguments and results. |
 
 The exporter masks configured credentials and the OpenRouter chat model ID.
 Traces can include conversation history, article passages, and CSV results.
 Reasoning text depends on the model, server, and instrumentation. Startup
 ingestion, embedding internals, and database operations are outside the
-Agents instrumentation. Export happens in the background and flushes at
+LangChain instrumentation. Export happens in the background and flushes at
 shutdown. Delivery can fail while the conversation still succeeds.

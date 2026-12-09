@@ -51,18 +51,6 @@ CSV_ENRICHMENT_INSTRUCTIONS = (
     "filenames or headers. Return JSON matching"
 )
 
-INGEST_ARTICLES_DESCRIPTION = """Prepare the internal document index before retrieval begins.
-
-Called by application startup administration, not exposed to the chat agent.
-Recursively indexes nonempty UTF-8 .md, .markdown, and .txt files from the
-configured articles directory; unsupported files, including PDFs, are skipped.
-Reuses an unchanged valid index or builds and publishes a replacement snapshot.
-This updates the derived search index, not the source documents.
-
-Returns a manifest with collection name, fingerprint, article and chunk counts,
-index configuration, and a reused flag. Failures propagate to startup;
-a failed rebuild preserves the previously published snapshot."""
-
 SEARCH_ARTICLES_DESCRIPTION = """Find evidence in indexed internal documents using hybrid search.
 
 Use for document-specific or organization-specific questions. Searches the

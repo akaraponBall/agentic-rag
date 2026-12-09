@@ -1,9 +1,8 @@
-"""Real Qdrant/BM25 + direct-tool SDK integration, with a deterministic fake model API.
+"""Real Qdrant/BM25 + LangChain tool integration, with a deterministic fake model API.
 
 No proprietary model calls. Run: python -m unittest discover -s tests -v
 """
 
-import asyncio
 import json
 import os
 import select
@@ -22,9 +21,10 @@ from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2 as httpx
-from agents import SQLiteSession
-from agents.tool_context import ToolContext
 from fastembed import SparseTextEmbedding
+from langchain.messages import AIMessage
+from langchain.tools import ToolRuntime
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from openai import APITimeoutError, AuthenticationError, BadRequestError
 
 from agent_with_tools import cli
@@ -33,6 +33,7 @@ from agent_with_tools.articles.tools import read_article_chunk, search_articles
 from agent_with_tools.cli import tool_payload
 from agent_with_tools.config import ROOT, Settings
 from agent_with_tools.context import AgentContext
+from agent_with_tools.history import ConversationHistory
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.mcp_connections import connect_mcp_servers
 
@@ -56,20 +57,22 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 max_turns=6,
                 max_tool_calls=24,
             )
-            store = SimpleNamespace(close=AsyncMock())
+            store = SimpleNamespace(
+                close=AsyncMock(),
+                ingest=AsyncMock(return_value={"fingerprint": "fixture-fingerprint"}),
+            )
             terminal = MagicMock()
             terminal.ask = AsyncMock(side_effect=["Find related reports", "/quit"])
             session = MagicMock()
-            session.get_items = AsyncMock(return_value=[])
+            session.load.return_value = []
             observability = SimpleNamespace(
-                run_turn=AsyncMock(return_value=SimpleNamespace(final_output="answer")),
+                run_turn=AsyncMock(
+                    return_value={"messages": [AIMessage(content="answer")]}
+                ),
                 close=AsyncMock(),
             )
             servers = MagicMock()
             servers.__aenter__.return_value = []
-            manifest = {
-                "fingerprint": "fixture-fingerprint",
-            }
             args = SimpleNamespace(
                 session_id="registration",
                 verbose=False,
@@ -82,33 +85,30 @@ class CliToolRegistrationTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(cli, "Terminal", return_value=terminal),
                 patch.object(cli, "Observability", return_value=observability),
                 patch.object(cli, "connect_mcp_servers", return_value=servers),
-                patch.object(cli, "SQLiteSession", return_value=session),
+                patch.object(cli, "ConversationHistory", return_value=session),
                 patch.object(cli, "AsyncOpenAI"),
-                patch.object(cli, "ModelCaller"),
-                patch.object(cli, "Agent") as agent_factory,
-                patch.object(
-                    cli.ingest_articles,
-                    "on_invoke_tool",
-                    AsyncMock(return_value=manifest),
-                ),
+                patch.object(cli, "build_agent") as agent_factory,
             ):
                 await cli.run(args)
 
-            agent_args = agent_factory.__getitem__.return_value.call_args.kwargs
+            agent_args = agent_factory.call_args.kwargs
             self.assertEqual({tool.name for tool in agent_args["tools"]}, expected)
-            self.assertNotIn("ingest_articles", expected)
-            schemas = observability.run_turn.call_args.kwargs["hooks"].tool_schemas
+            schemas = [
+                convert_to_openai_tool(tool)["function"] for tool in agent_args["tools"]
+            ]
             self.assertEqual({schema["name"] for schema in schemas}, expected)
             self.assertTrue(all(schema["parameters"] for schema in schemas))
-            self.assertFalse(agent_args["model_settings"].parallel_tool_calls)
-            self.assertEqual(
-                observability.run_turn.call_args.kwargs["max_turns"],
-                settings.max_turns,
+            self.assertTrue(
+                all(
+                    "runtime" not in schema["parameters"]["properties"]
+                    for schema in schemas
+                )
             )
+            context = observability.run_turn.call_args.kwargs["context"]
             self.assertEqual(
-                observability.run_turn.call_args.kwargs["hooks"].max_tool_calls,
-                settings.max_tool_calls,
+                context.diagnostics.max_tool_calls, settings.max_tool_calls
             )
+            store.ingest.assert_awaited_once()
             store.close.assert_awaited_once()
             observability.close.assert_awaited_once()
 
@@ -227,17 +227,19 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         await self.store.ingest()
         request = httpx.Request("POST", "http://fixture/embeddings")
         args = {"query": "ZXQ9917", "limit": 2}
-        context = ToolContext(
+        context = ToolRuntime(
+            state={},
+            config={},
+            stream_writer=lambda _: None,
+            store=None,
             context=AgentContext(articles=self.store),
-            tool_name="search_articles",
             tool_call_id="search",
-            tool_arguments=json.dumps(args),
         )
         with patch.object(
             self.dense, "create", side_effect=APITimeoutError(request=request)
         ) as embed:
             result = json.loads(
-                await search_articles.on_invoke_tool(context, json.dumps(args))
+                await search_articles.ainvoke({**args, "runtime": context})
             )
             self.assertEqual(result["status"], "degraded")
             self.assertEqual(result["retrieval"], "BM25 only")
@@ -247,14 +249,16 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Semantic", result["warning"])
             self.assertEqual(embed.call_count, 1)
             args = {"chunk_id": result["chunks"][0]["chunk_id"], "neighbors": 1}
-            context = ToolContext(
+            context = ToolRuntime(
+                state={},
+                config={},
+                stream_writer=lambda _: None,
+                store=None,
                 context=AgentContext(articles=self.store),
-                tool_name="read_article_chunk",
                 tool_call_id="read",
-                tool_arguments=json.dumps(args),
             )
             read = json.loads(
-                await read_article_chunk.on_invoke_tool(context, json.dumps(args))
+                await read_article_chunk.ainvoke({**args, "runtime": context})
             )
             self.assertEqual(read["status"], "ok")
             self.assertIn("ZXQ9917", read["chunks"][0]["text"])
@@ -353,8 +357,10 @@ class ModelHandler(BaseHTTPRequestHandler):
     """Protocol fixture, not an answer-quality benchmark."""
 
     requests: ClassVar[list] = []
+    held_request = threading.Event()
+    release_request = threading.Event()
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
@@ -383,6 +389,11 @@ class ModelHandler(BaseHTTPRequestHandler):
             }
         else:
             messages = request["messages"]
+            if messages[-1]["content"] == "Hold the model request":
+                self.held_request.set()
+                self.release_request.wait(10)
+                self.close_connection = True
+                return
             if messages[-1]["role"] != "tool":
                 message = {
                     "role": "assistant",
@@ -553,15 +564,10 @@ class CliIntegrationTests(unittest.TestCase):
                     set(tool_names), {"search_articles", "read_article_chunk"}
                 )
                 manifest = json.loads((root / "state/index.json").read_text())
-                session = SQLiteSession(
-                    "test-user:" + manifest["fingerprint"][:16],
-                    root / "state/conversations.sqlite3",
-                )
-                try:
-                    history_size = len(asyncio.run(session.get_items()))
-                    self.assertGreater(history_size, 4)
-                finally:
-                    session.close()
+                session_key = "test-user:" + manifest["fingerprint"][:16]
+                history = ConversationHistory(root / "state/conversations.sqlite3")
+                history_size = len(history.load(session_key))
+                self.assertGreater(history_size, 4)
 
                 limited = subprocess.run(
                     command,
@@ -573,18 +579,58 @@ class CliIntegrationTests(unittest.TestCase):
                     cwd=ROOT,
                     timeout=120,
                 )
-                self.assertIn("MaxTurnsExceeded", limited.stderr)
+                self.assertIn("ModelCallLimitExceededError", limited.stderr)
                 self.assertIn("Elapsed time (failed):", limited.stdout)
-                session = SQLiteSession(
-                    "test-user:" + manifest["fingerprint"][:16],
-                    root / "state/conversations.sqlite3",
-                )
+                self.assertEqual(len(history.load(session_key)), history_size)
+
+                ModelHandler.held_request.clear()
+                ModelHandler.release_request.clear()
                 try:
-                    self.assertEqual(
-                        len(asyncio.run(session.get_items())), history_size
+                    timed_out = subprocess.run(
+                        command,
+                        check=False,
+                        input="Hold the model request\n/exit\n",
+                        text=True,
+                        capture_output=True,
+                        env=env | {"TURN_TIMEOUT": "1"},
+                        cwd=ROOT,
+                        timeout=30,
                     )
+                    self.assertTrue(ModelHandler.held_request.is_set())
+                    self.assertIn(
+                        "Turn exceeded TURN_TIMEOUT=1 seconds", timed_out.stderr
+                    )
+                    self.assertEqual(len(history.load(session_key)), history_size)
                 finally:
-                    session.close()
+                    ModelHandler.release_request.set()
+
+                ModelHandler.held_request.clear()
+                ModelHandler.release_request.clear()
+                with subprocess.Popen(
+                    command,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=env,
+                    cwd=ROOT,
+                ) as interrupted:
+                    assert interrupted.stdin is not None
+                    try:
+                        interrupted.stdin.write(b"Hold the model request\n")
+                        interrupted.stdin.flush()
+                        self.assertTrue(ModelHandler.held_request.wait(20))
+                        interrupted.send_signal(signal.SIGINT)
+                        output, errors = interrupted.communicate(timeout=10)
+                        self.assertEqual(
+                            interrupted.returncode, 0, (output + errors).decode()
+                        )
+                        self.assertIn(b"Elapsed time (cancelled):", output)
+                        self.assertEqual(len(history.load(session_key)), history_size)
+                    finally:
+                        ModelHandler.release_request.set()
+                        if interrupted.poll() is None:
+                            interrupted.kill()
+                            interrupted.communicate()
 
                 # SIGINT at the input prompt must exit and release embedded Qdrant.
                 child = subprocess.Popen(
@@ -596,6 +642,7 @@ class CliIntegrationTests(unittest.TestCase):
                     cwd=ROOT,
                 )
                 captured = b""
+                assert child.stdout is not None
                 try:
                     deadline = time.monotonic() + 30
                     while b"Question>" not in captured and time.monotonic() < deadline:
@@ -660,7 +707,7 @@ class CliIntegrationTests(unittest.TestCase):
                 ]
                 self.assertEqual(
                     [r["status"] for r in durations],
-                    ["completed", "completed", "failed"],
+                    ["completed", "completed", "failed", "failed", "cancelled"],
                 )
                 self.assertTrue(all(r["duration_seconds"] > 0 for r in durations))
                 self.assertTrue(
@@ -716,9 +763,12 @@ class McpExtensionTests(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             fixture = root / "server.py"
             fixture.write_text(
+                "import os\n"
+                'assert "AGENTIC_RAG_FIXTURE_SECRET" not in os.environ\n'
                 "from mcp.server.mcpserver import MCPServer\n"
                 'server = MCPServer("fixture", log_level="WARNING")\n'
                 '@server.tool()\ndef ping() -> str:\n    return "pong"\n'
+                '@server.tool()\ndef hidden() -> str:\n    return "hidden"\n'
                 'server.run(transport="stdio")\n'
             )
             config = root / "mcp.json"
@@ -741,13 +791,21 @@ class McpExtensionTests(unittest.IsolatedAsyncioTestCase):
             try:
                 async with connect_mcp_servers(None, logger) as servers:
                     self.assertEqual(servers, [])
-                async with connect_mcp_servers(config, logger) as servers:
-                    self.assertEqual(
-                        [t.name for t in await servers[0].list_tools()], ["ping"]
-                    )
-                    result = await servers[0].call_tool("ping", {})
-                    self.assertFalse(result.is_error)
-                    self.assertEqual(result.content[0].text, "pong")
+                with patch.dict(
+                    os.environ, {"AGENTIC_RAG_FIXTURE_SECRET": "fixture-only"}
+                ):
+                    async with connect_mcp_servers(config, logger) as servers:
+                        self.assertEqual([t.name for t in servers], ["ping"])
+                        result = await servers[0].ainvoke(
+                            {
+                                "type": "tool_call",
+                                "name": "ping",
+                                "id": "call_ping",
+                                "args": {},
+                            }
+                        )
+                        self.assertEqual(result.status, "success")
+                        self.assertEqual(result.text, "pong")
             finally:
                 close_logging(logger)
             self.assertEqual(len(list((root / "logs").glob("*.jsonl"))), 1)

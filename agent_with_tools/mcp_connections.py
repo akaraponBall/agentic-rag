@@ -2,46 +2,34 @@
 
 import json
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import TypedDict
 
-from agents.mcp import MCPServerStdio, MCPServerStreamableHttp, ToolFilterStatic
+from fastmcp import Client
+from fastmcp.client.elicitation import ElicitResult
+from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 
 
-class MCPServerOptions(TypedDict):
-    name: str
-    cache_tools_list: bool
-    use_structured_content: bool
-    client_session_timeout_seconds: float
-    tool_filter: ToolFilterStatic
+async def decline_elicitation(*args, **kwargs):
+    return ElicitResult(action="decline")
 
 
 @asynccontextmanager
 async def connect_mcp_servers(config_path, logger):
     async with AsyncExitStack() as stack:
-        servers = []
+        tools = []
         if config_path is not None:
+            from langchain.mcp import MCPAdapter
+
             config = json.loads(config_path.read_text(encoding="utf-8"))
             for item in config["servers"]:
                 name = item["name"]
-                options: MCPServerOptions = {
-                    "name": name,
-                    "cache_tools_list": True,
-                    "use_structured_content": True,
-                    "client_session_timeout_seconds": 60,
-                    "tool_filter": {"allowed_tool_names": item["allowed_tools"]},
-                }
                 if item["transport"] == "stdio":
-                    server = MCPServerStdio(
-                        params={
-                            "command": item["command"],
-                            "args": item.get("args", []),
-                        },
-                        **options,
+                    transport = StdioTransport(
+                        command=item["command"],
+                        args=item.get("args", []),
+                        keep_alive=False,
                     )
                 elif item["transport"] == "streamable_http":
-                    server = MCPServerStreamableHttp(
-                        params={"url": item["url"]}, **options
-                    )
+                    transport = StreamableHttpTransport(item["url"])
                 else:
                     raise ValueError(f"Unsupported MCP transport for {name}")
                 logger.info(
@@ -49,5 +37,13 @@ async def connect_mcp_servers(config_path, logger):
                     name,
                     extra={"event": "mcp_connect", "console": True},
                 )
-                servers.append(await stack.enter_async_context(server))
-        yield servers
+                client = Client(
+                    transport, timeout=60, elicitation_handler=decline_elicitation
+                )
+                adapter = await stack.enter_async_context(MCPAdapter(client))
+                tools.extend(
+                    tool
+                    for tool in await adapter.list_tools()
+                    if tool.name in item["allowed_tools"]
+                )
+        yield tools

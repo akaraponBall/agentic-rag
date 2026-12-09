@@ -202,26 +202,28 @@ class CatalogTests(unittest.TestCase):
                 execute(self.catalog, self.version, Query(select=[item]))
 
     def test_query_tool_accepts_serialized_objects_and_returns_validation_help(self):
-        from agents.tool_context import ToolContext
+        from langchain.tools import ToolRuntime
 
+        from agent_with_tools.context import AgentContext
         from agent_with_tools.structured.tools import query_csv
 
         async def invoke(query_arg):
-            args = json.dumps({"version": self.version, "query": query_arg})
-            context = ToolContext(
-                context=SimpleNamespace(csv=self.catalog),
-                tool_name="query_csv",
+            runtime = ToolRuntime(
+                context=AgentContext(None, self.catalog),
+                state={},
+                config={},
+                stream_writer=lambda _: None,
+                store=None,
                 tool_call_id="fixture",
-                tool_arguments=args,
             )
-            return str(await query_csv.on_invoke_tool(context, args))
+            return await query_csv.ainvoke(
+                {"version": self.version, "query": query_arg, "runtime": runtime}
+            )
 
         result = json.loads(asyncio.run(invoke('{"select":["COUNT(*)"]}')))
         self.assertEqual(result["rows"], [{"m1": 4, "matched_records": 4}])
-        self.assertIn(
-            "column ID from inspect_csv",
-            asyncio.run(invoke({"select": ["station_id"]})),
-        )
+        with self.assertRaisesRegex(ValueError, "column ID from inspect_csv"):
+            asyncio.run(invoke({"select": ["station_id"]}))
 
     def test_enrichment(self):
         response = SimpleNamespace(
@@ -257,7 +259,7 @@ class CatalogTests(unittest.TestCase):
             self.catalog.schema(self.version)["generated_terms"]["thai"], ["ปริมาณฝน"]
         )
 
-    def test_cli_questions_through_sdk(self):
+    def test_cli_questions_through_langchain(self):
         from unittest.mock import MagicMock
 
         import httpx2 as httpx
@@ -305,7 +307,8 @@ class CatalogTests(unittest.TestCase):
                     if item["function"]["name"] == "query_csv"
                 )
                 self.assertEqual(
-                    query_tool["parameters"]["$defs"]["Query"]["required"], ["select"]
+                    query_tool["parameters"]["properties"]["query"]["required"],
+                    ["select"],
                 )
                 self.assertEqual(msg["content"], questions[len(results)])
                 tool, args = "search_csv", {"keywords": "rain_24h_mm", "filename": None}
@@ -400,12 +403,12 @@ class CatalogTests(unittest.TestCase):
             patch.object(cli.Settings, "load", return_value=settings),
             patch.object(cli, "Terminal", return_value=terminal),
             patch.object(
-                cli, "KnowledgeStore", return_value=SimpleNamespace(close=AsyncMock())
-            ),
-            patch.object(
-                cli.ingest_articles,
-                "on_invoke_tool",
-                AsyncMock(return_value={"fingerprint": "fixture"}),
+                cli,
+                "KnowledgeStore",
+                return_value=SimpleNamespace(
+                    close=AsyncMock(),
+                    ingest=AsyncMock(return_value={"fingerprint": "fixture"}),
+                ),
             ),
             patch.object(
                 cli,

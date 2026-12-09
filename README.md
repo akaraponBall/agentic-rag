@@ -30,4 +30,5 @@ and sorting for simple lookups. See the [CSV query format](docs/SPEC.md#structur
 - [Development process](docs/PROCESS.md) for contributing and validating changes.
 - [All project docs](docs/) and the [repository map](AGENTS.md).
 
-The notebooks build on Ed Donner's Agentic RAG example. See [LICENSE](LICENSE).
+The earlier notebooks build on Ed Donner's Agentic RAG example and still use
+the Agents SDK. Install their extra dependencies with `uv sync --extra notebooks`. See [LICENSE](LICENSE).

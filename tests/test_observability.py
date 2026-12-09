@@ -10,7 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx2 as httpx
-from agents import Agent, function_tool
+from langchain.agents import create_agent
+from langchain.tools import tool
 from langfuse import Langfuse
 from openai import AsyncOpenAI
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -49,7 +50,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
         executed = []
         model_name = "vendor/private-fixture-model"
 
-        @function_tool
+        @tool
         async def lookup() -> str:
             """Retrieve a public fixture passage."""
             executed.append(True)
@@ -160,11 +161,16 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
             "LANGFUSE_PUBLIC_KEY": f"pk-fixture-{fallback}",
             "LANGFUSE_SECRET_KEY": "sk-fixture",
             "LANGFUSE_BASE_URL": "http://unused",
+            "LANGSMITH_TRACING": "true",
         }
         with (
             patch.dict(os.environ, env, clear=True),
             patch("agent_with_tools.config.load_dotenv"),
             patch("langfuse.Langfuse", side_effect=make_client),
+            patch(
+                "langchain_core.tracers.langchain.LangChainTracer.__init__",
+                side_effect=AssertionError("Unexpected LangSmith tracer"),
+            ) as langsmith_tracer,
         ):
             settings = Settings.load()
             obs = Observability(logger, settings)
@@ -177,10 +183,14 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
                         transport=httpx.MockTransport(handle)
                     ),
                 ) as client:
-                    agent = Agent(
+                    model = ModelCaller(
+                        settings.model, client, logger, output_tokens=100
+                    )
+                    agent = create_agent(
+                        model.responses,
+                        [lookup],
                         name="local assistant",
-                        model=ModelCaller(settings.model, client, logger),
-                        tools=[lookup],
+                        middleware=[model],
                     )
                     # Long history used to evict input.value/model attributes at
                     # the OTel default limit of 128, with repeated warnings.
@@ -197,12 +207,16 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
                     result = await asyncio.wait_for(
                         obs.run_turn(
                             agent,
-                            question,
+                            "question model-secret",
+                            messages=question,
+                            context=None,
                             session_id="conversation:corpus",
+                            recursion_limit=100,
                         ),
                         timeout=10,
                     )
-                    self.assertEqual(result.final_output, "fixture answer")
+                    self.assertEqual(result["messages"][-1].text, "fixture answer")
+                    langsmith_tracer.assert_not_called()
                     with (
                         self.assertRaises(asyncio.CancelledError),
                         obs.turn("cancel", "conversation:corpus", "fixture"),
@@ -213,29 +227,30 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
                         obs.turn("failure", "conversation:corpus", "fixture"),
                     ):
                         raise RuntimeError("injected")
+                    assert obs.client is not None
                     obs.client.flush()
                     spans = exporter.get_finished_spans()
                     self.assertTrue(all(s.dropped_attributes == 0 for s in spans))
                     generations = [
                         s
                         for s in spans
-                        if s.attributes.get("openinference.span.kind") == "LLM"
+                        if (s.attributes or {}).get("langfuse.observation.type")
+                        == "generation"
                     ]
                     self.assertTrue(generations)
                     successful_generations = [
-                        s for s in generations if s.attributes.get("output.value")
+                        s
+                        for s in generations
+                        if (s.attributes or {}).get("langfuse.observation.output")
                     ]
                     self.assertTrue(successful_generations)
                     self.assertTrue(
                         all(
-                            s.attributes.get("input.value")
+                            (s.attributes or {}).get("langfuse.observation.input")
                             for s in successful_generations
                         )
                     )
-                    self.assertTrue(
-                        any(len(s.attributes) > 128 for s in successful_generations)
-                    )
-                    attrs = [dict(span.attributes) for span in spans]
+                    attrs = [dict(span.attributes or {}) for span in spans]
                     serialized = json.dumps(attrs, default=str)
                     self.assertNotIn("model-secret", serialized)
                     self.assertNotIn(model_name, serialized)
@@ -244,18 +259,21 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("public passage", serialized)
                     self.assertIn("conversation:corpus", serialized)
                     self.assertIn("fixture", serialized)
-                    self.assertIn("llm.token_count.prompt", serialized)
-                    self.assertIn("LLM", serialized)
-                    self.assertIn("TOOL", serialized)
-                    self.assertIn("AGENT", serialized)
-                    if fallback:
-                        self.assertIn("fixture thinking", serialized)
+                    self.assertIn("langfuse.observation.usage_details", serialized)
+                    self.assertIn("history message 179", serialized)
+                    self.assertTrue(
+                        any(
+                            (s.attributes or {}).get("langfuse.observation.type")
+                            == "tool"
+                            for s in spans
+                        )
+                    )
                     roots = [s for s in spans if s.name == "rag-turn"]
                     self.assertEqual(len(roots), 3)
                     success = next(
                         s
                         for s in roots
-                        if s.attributes.get("langfuse.observation.output")
+                        if (s.attributes or {}).get("langfuse.observation.output")
                         == "fixture answer"
                     )
                     children = [

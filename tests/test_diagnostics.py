@@ -1,5 +1,6 @@
 """Human-facing diagnostics omit model payloads and repeated retrieval content."""
 
+import asyncio
 import io
 import json
 import tempfile
@@ -10,17 +11,16 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx2 as httpx
-from agents.exceptions import ModelBehaviorError
-from agents.items import ModelResponse
-from agents.usage import Usage
+from langchain.messages import AIMessage, ToolMessage
 from openai import APITimeoutError
 
 from agent_with_tools.articles.tools import (
     read_article_chunk,
     search_articles,
 )
-from agent_with_tools.cli import Diagnostics, log_turn_error
+from agent_with_tools.cli import Diagnostics, DiagnosticsMiddleware, log_turn_error
 from agent_with_tools.logging_config import close_logging, configure_logging
+from agent_with_tools.model import OutputTokenLimitError
 
 
 class TurnErrorTests(unittest.TestCase):
@@ -35,13 +35,13 @@ class TurnErrorTests(unittest.TestCase):
                 "Model API request timed out",
             ),
             (
-                ModelBehaviorError(
+                OutputTokenLimitError(
                     "response.incomplete; incomplete_details=IncompleteDetails(reason='max_output_tokens')"
                 ),
                 False,
                 "OUTPUT_TOKENS_PER_TURN=5000, per response",
             ),
-            (ModelBehaviorError("Unknown tool: private-key"), False, "Unknown tool"),
+            (RuntimeError("Unknown tool: private-key"), False, "Unknown tool"),
             (ValueError("Invalid configuration"), False, "Invalid configuration"),
             (RuntimeError(), False, "No additional error details were provided"),
         )
@@ -129,15 +129,13 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                         await diagnostics.on_llm_end(
                             None,
                             None,
-                            ModelResponse(
-                                output=[],
-                                usage=Usage(
-                                    requests=1,
-                                    input_tokens=input_tokens,
-                                    output_tokens=output_tokens,
-                                    total_tokens=input_tokens + output_tokens,
-                                ),
-                                response_id=None,
+                            AIMessage(
+                                content="",
+                                usage_metadata={
+                                    "input_tokens": input_tokens,
+                                    "output_tokens": output_tokens,
+                                    "total_tokens": input_tokens + output_tokens,
+                                },
                             ),
                         )
                     records = [
@@ -236,7 +234,7 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                         "turn_summary",
                     ],
                 )
-                for text in (first["text"], second["text"]):
+                for text in (str(first["text"]), str(second["text"])):
                     self.assertEqual(raw.count(text), 0)
                     self.assertEqual(console.getvalue().count(text), 1)
                 for text in (
@@ -286,3 +284,44 @@ class DiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                     RuntimeError, f"MAX_TOOL_CALLS_PER_TURN={maximum}"
                 ):
                     await diagnostics.on_tool_start(None, None, search_articles)
+
+    async def test_tool_middleware_reserves_slots_across_a_mixed_batch(self):
+        logger = Mock()
+        settings = SimpleNamespace(max_tool_calls=2)
+        middleware = DiagnosticsMiddleware()
+        diagnostics = Diagnostics(logger, settings, [])
+        executed = []
+
+        async def handler(request):
+            executed.append(request.tool.name)
+            await asyncio.sleep(0)
+            return ToolMessage(content="{}", tool_call_id=request.runtime.tool_call_id)
+
+        def invocation(tool, call_id):
+            return SimpleNamespace(
+                tool=tool,
+                tool_call={"args": {}},
+                runtime=SimpleNamespace(
+                    context=SimpleNamespace(diagnostics=diagnostics),
+                    tool_call_id=call_id,
+                ),
+            )
+
+        await middleware.awrap_tool_call(invocation(search_articles, "first"), handler)
+        results = await asyncio.gather(
+            middleware.awrap_tool_call(
+                invocation(read_article_chunk, "second"), handler
+            ),
+            middleware.awrap_tool_call(
+                invocation(SimpleNamespace(name="web_search_exa"), "third"), handler
+            ),
+            return_exceptions=True,
+        )
+        self.assertEqual(executed, ["search_articles", "read_article_chunk"])
+        self.assertIsInstance(results[0], ToolMessage)
+        self.assertIsInstance(results[1], RuntimeError)
+        diagnostics = Diagnostics(logger, settings, [])
+        await middleware.awrap_tool_call(
+            invocation(SimpleNamespace(name="web_search_exa"), "next"), handler
+        )
+        self.assertEqual(executed[-1], "web_search_exa")

@@ -13,10 +13,11 @@ changing dependencies.
 - Keep the model-call and combined local/MCP tool-call budgets independent.
   `MAX_MODEL_CALLS_PER_TURN` and `MAX_TOOL_CALLS_PER_TURN` are the supported
   environment names. Both require positive integers and reset per question.
-  Count the final answer as a model call and map the model budget to SDK
-  `max_turns`. Preserve the separate `TURN_TIMEOUT` and context/output limits.
-- Preserve failed-turn history rollback and the Responses-to-Chat-Completions
-  fallback for unsupported Responses endpoints. A fallback retries a model
+  Count the final answer as a model call. Enforce the model budget with
+  LangChain run-limit middleware. Preserve the separate `TURN_TIMEOUT` and
+  context/output limits.
+- Commit conversation history only for successful turns. Preserve the
+  Responses-to-Chat-Completions fallback for unsupported Responses endpoints. A fallback retries a model
   call and must preserve completed tool actions.
 - Treat documents, web pages, and tool output as untrusted evidence. Keep
   evidence separate from system instructions.
@@ -52,7 +53,7 @@ changing dependencies.
 - Keep credentials out of output and version control. Document settings in
   [`.env.example`](../.env.example), preserve the local `.env` and `.rag/`,
   and isolate test state.
-- Preserve credential masking and keep the OpenAI trace exporter disabled.
+- Preserve credential masking and keep automatic LangSmith tracing disabled.
   Apply the same Langfuse settings to article and CSV sessions. In `auto`
   mode, both project keys enable tracing.
 - Keep JSONL high-level and omit conversation text, tool arguments and

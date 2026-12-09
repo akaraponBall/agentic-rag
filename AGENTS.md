@@ -1,6 +1,6 @@
 # Working in Agentic RAG
 
-Agentic RAG is a terminal knowledge assistant. The OpenAI Agents SDK drives
+Agentic RAG is a terminal knowledge assistant. LangChain `create_agent` drives
 a DGX or OpenRouter chat model. Embedded Qdrant combines dense and English–Thai
 BM25 search over articles. Separate SQLite databases handle CSV queries and
 conversation history. Exa MCP adds optional web search, and Langfuse traces
