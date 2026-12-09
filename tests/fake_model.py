@@ -132,7 +132,6 @@ def cli_env(model_url, root, **overrides):
     """Environment for a CLI child using `root`/articles, /state and /structured_data."""
     env = dict(
         os.environ,
-        PYTHONUTF8="1",
         PYTHON_DOTENV_DISABLED="1",
         LLM_SERVER=model_url,
         LLM_API_KEY="fixture-key",
@@ -148,7 +147,9 @@ def cli_env(model_url, root, **overrides):
         RAG_BM25_LANGUAGE="english",
         TURN_TIMEOUT="30",
     )
-    env.pop("DGX_MODEL_CALL", None)
+    # The child must speak UTF-8 on its own, as it does when a user pipes into it.
+    for name in ("DGX_MODEL_CALL", "PYTHONUTF8", "PYTHONIOENCODING"):
+        env.pop(name, None)
     return env | overrides
 
 
@@ -164,6 +165,7 @@ def start_cli(env, *args, session_id="test-user"):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
         env=env,
         cwd=ROOT,
     )
@@ -201,6 +203,7 @@ def run_cli(env, stdin="", *args, session_id="test-user"):
         check=False,
         input=stdin,
         text=True,
+        encoding="utf-8",
         capture_output=True,
         env=env,
         cwd=ROOT,

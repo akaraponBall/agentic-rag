@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import getpass
+import io
 import json
 import math
 import os
@@ -634,6 +635,10 @@ def main():
         help="Show developer diagnostics, including full retrieved chunks, on stderr.",
     )
     args = parser.parse_args()
+    # Windows pipes default to the ANSI code page, which cannot carry Thai or "✓".
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         asyncio.run(run(args))
     except (KeyboardInterrupt, asyncio.CancelledError):
