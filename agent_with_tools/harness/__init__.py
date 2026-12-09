@@ -1,1 +1,2 @@
-"""Harness core: plugin loading, per-run limits and background jobs."""
+"""Harness core: the turn loop and approvals, diagnostics, jobs, limits, the
+plugin loader, settings, the model caller, logging, tracing and MCP connections."""
