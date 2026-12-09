@@ -14,10 +14,10 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from agent_with_tools import config as config_module
 from agent_with_tools.config import local_principal
-from agent_with_tools.structured.catalog import Catalog, scan
-from agent_with_tools.structured.enrichment import enrich, validate_terms
-from agent_with_tools.structured.parser import Records
-from agent_with_tools.structured.query import Query, execute
+from agent_with_tools.plugins.csv.catalog import Catalog, scan
+from agent_with_tools.plugins.csv.enrichment import enrich, validate_terms
+from agent_with_tools.plugins.csv.parser import Records
+from agent_with_tools.plugins.csv.query import Query, execute
 
 FIXTURES = Path(__file__).resolve().parents[1] / "evaluations/structured/fixtures"
 DAY = {"column": "c3", "op": "=", "value": "2026-11-01"}
@@ -217,7 +217,7 @@ class CatalogTests(unittest.TestCase):
     def test_query_tool_accepts_serialized_objects_and_returns_validation_help(self):
         from agents.tool_context import ToolContext
 
-        from agent_with_tools.structured.tools import query_csv
+        from agent_with_tools.plugins.csv.tools import query_csv
 
         async def invoke(query_arg):
             args = json.dumps({"version": self.version, "query": query_arg})
@@ -239,7 +239,7 @@ class CatalogTests(unittest.TestCase):
     def test_search_tool_reads_a_null_written_as_text_as_no_filter(self):
         from agents.tool_context import ToolContext
 
-        from agent_with_tools.structured.tools import search_csv
+        from agent_with_tools.plugins.csv.tools import search_csv
 
         async def invoke(filename):
             args = json.dumps({"keywords": "rain_24h_mm", "filename": filename})

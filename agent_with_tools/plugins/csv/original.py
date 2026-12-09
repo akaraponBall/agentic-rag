@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from ..config import ROOT, local_principal
+from ...config import ROOT, local_principal
 from .catalog import Catalog, catalog_path
 
 

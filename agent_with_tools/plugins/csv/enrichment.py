@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..prompts import CSV_ENRICHMENT_INSTRUCTIONS
+from ...prompts import CSV_ENRICHMENT_INSTRUCTIONS
 from .catalog import REVISION
 
 

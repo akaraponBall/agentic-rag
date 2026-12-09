@@ -166,7 +166,7 @@ Use the same UID and state directory to recover a retained, authorized version.
 Substitute its version ID and pick a new output filename.
 
 ```bash
-uv run --locked python -m agent_with_tools.structured.original VERSION > recovered.csv
+uv run --locked python -m agent_with_tools.plugins.csv.original VERSION > recovered.csv
 ```
 
 A local operator can revoke a file by removing the corresponding

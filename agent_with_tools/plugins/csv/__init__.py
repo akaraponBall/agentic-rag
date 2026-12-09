@@ -5,9 +5,9 @@ from contextlib import asynccontextmanager, nullcontext
 
 from ...harness.plugins import Loaded
 from ...prompts import CSV_INSTRUCTIONS
-from ...structured.catalog import Catalog, catalog_path, csv_root, scan
-from ...structured.enrichment import csv_worker
-from ...structured.tools import TOOLS
+from .catalog import Catalog, catalog_path, csv_root, scan
+from .enrichment import csv_worker
+from .tools import TOOLS
 
 
 def state_dir(settings, principal):
