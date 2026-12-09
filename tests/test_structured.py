@@ -304,8 +304,8 @@ class CatalogTests(unittest.TestCase):
         )
 
         from agent_with_tools import cli
-        from agent_with_tools.articles.tools import ingest_articles
         from agent_with_tools.plugins import articles as articles_plugin
+        from agent_with_tools.plugins.articles.tools import ingest_articles
 
         questions = [
             "Which Bangkok station recorded the highest 24-hour rainfall on 1 November 2026?",

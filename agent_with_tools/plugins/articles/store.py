@@ -12,7 +12,7 @@ from fastembed import SparseTextEmbedding
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI, omit
 from qdrant_client import QdrantClient, models
 
-from ..config import Settings
+from ...config import Settings
 from .documents import atomic_json, digest, workspace_id
 from .lexical import BilingualBM25, lexical_identity
 

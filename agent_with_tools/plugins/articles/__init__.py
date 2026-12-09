@@ -4,9 +4,9 @@ from contextlib import asynccontextmanager
 
 from agents.tool_context import ToolContext
 
-from ...articles.store import KnowledgeStore
-from ...articles.tools import ingest_articles, read_article_chunk, search_articles
 from ...harness.plugins import Loaded
+from .store import KnowledgeStore
+from .tools import ingest_articles, read_article_chunk, search_articles
 
 
 @asynccontextmanager

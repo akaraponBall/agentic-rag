@@ -28,18 +28,18 @@ from fastembed import SparseTextEmbedding
 from openai import APITimeoutError, AuthenticationError, BadRequestError
 
 from agent_with_tools import cli
-from agent_with_tools.articles.store import KnowledgeStore, chunk_text
-from agent_with_tools.articles.tools import (
-    ingest_articles,
-    read_article_chunk,
-    search_articles,
-)
 from agent_with_tools.cli import tool_payload
 from agent_with_tools.config import ROOT, Settings
 from agent_with_tools.context import AgentContext
 from agent_with_tools.logging_config import close_logging, configure_logging
 from agent_with_tools.mcp_connections import connect_mcp_servers
 from agent_with_tools.plugins import articles as articles_plugin
+from agent_with_tools.plugins.articles.store import KnowledgeStore, chunk_text
+from agent_with_tools.plugins.articles.tools import (
+    ingest_articles,
+    read_article_chunk,
+    search_articles,
+)
 
 CACHE = Path(tempfile.gettempdir()) / "agentic-rag-bm25-test-cache"
 

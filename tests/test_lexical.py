@@ -7,9 +7,9 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from agent_with_tools.articles.lexical import BilingualBM25, lexical_identity
-from agent_with_tools.articles.store import KnowledgeStore
 from agent_with_tools.config import Settings
+from agent_with_tools.plugins.articles.lexical import BilingualBM25, lexical_identity
+from agent_with_tools.plugins.articles.store import KnowledgeStore
 
 CACHE = Path(tempfile.gettempdir()) / 'agentic-rag-bm25-test-cache'
 
@@ -94,7 +94,7 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
                 store.settings=replace(store.settings,thai_dictionary=terms)
                 # Test actual factory on dictionary invalidation, using cached model path.
                 from unittest.mock import patch
-                with patch('agent_with_tools.articles.store.BilingualBM25',
+                with patch('agent_with_tools.plugins.articles.store.BilingualBM25',
                            side_effect=lambda cache,path: BilingualBM25(CACHE,path)):
                     third=await store.ingest()
                     old=store.sparse
