@@ -4,7 +4,7 @@ import json
 from agents import RunContextWrapper, function_tool
 from agents.tool import default_tool_error_function
 
-from ...prompts import (
+from .prompts import (
     INSPECT_CSV_DESCRIPTION,
     QUERY_CSV_DESCRIPTION,
     SEARCH_CSV_DESCRIPTION,

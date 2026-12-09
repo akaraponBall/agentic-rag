@@ -4,9 +4,9 @@ import asyncio
 from contextlib import asynccontextmanager, nullcontext
 
 from ...harness.plugins import Loaded
-from ...prompts import CSV_INSTRUCTIONS
 from .catalog import Catalog, catalog_path, csv_root, scan
 from .enrichment import csv_worker
+from .prompts import CSV_INSTRUCTIONS
 from .tools import TOOLS
 
 

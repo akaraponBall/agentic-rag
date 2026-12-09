@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from agents import RunContextWrapper, function_tool
 
 from ...harness.plugins import Loaded
-from ...prompts import NOTES_INSTRUCTIONS, SAVE_NOTE_DESCRIPTION
+from .prompts import NOTES_INSTRUCTIONS, SAVE_NOTE_DESCRIPTION
 
 
 @function_tool(description_override=SAVE_NOTE_DESCRIPTION)

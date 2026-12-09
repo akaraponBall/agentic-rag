@@ -7,7 +7,7 @@ from agents import RunContextWrapper, function_tool
 
 from ...context import AgentContext
 from ...logging_config import log_tool_call
-from ...prompts import (
+from .prompts import (
     INGEST_ARTICLES_DESCRIPTION,
     READ_ARTICLE_CHUNK_CHUNK_ID_DESCRIPTION,
     READ_ARTICLE_CHUNK_DESCRIPTION,

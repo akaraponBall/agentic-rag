@@ -8,8 +8,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ...prompts import QUERY_CSV_SELECT_DESCRIPTION
 from .catalog import table
+from .prompts import QUERY_CSV_SELECT_DESCRIPTION
 
 
 class QueryError(ValueError):

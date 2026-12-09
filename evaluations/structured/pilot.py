@@ -24,8 +24,9 @@ from agent_with_tools.plugins.csv.catalog import (
     scan,
 )
 from agent_with_tools.plugins.csv.enrichment import enrich
+from agent_with_tools.plugins.csv.prompts import CSV_INSTRUCTIONS
 from agent_with_tools.plugins.csv.tools import TOOLS
-from agent_with_tools.prompts import CSV_INSTRUCTIONS, INSTRUCTIONS
+from agent_with_tools.prompts import INSTRUCTIONS
 
 CASES = [
     (

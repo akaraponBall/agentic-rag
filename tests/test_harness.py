@@ -21,12 +21,12 @@ from fake_model import (
 )
 
 from agent_with_tools.config import local_principal
+from agent_with_tools.plugins.csv.prompts import CSV_INSTRUCTIONS
+from agent_with_tools.plugins.notes.prompts import NOTES_INSTRUCTIONS
 from agent_with_tools.prompts import (
-    CSV_INSTRUCTIONS,
     INSTRUCTIONS,
     JOB_SYNTHESIS_INSTRUCTIONS,
     JOB_WORKER_INSTRUCTIONS,
-    NOTES_INSTRUCTIONS,
     REJECTED_TOOL_MESSAGE,
 )
 
